@@ -674,6 +674,7 @@ def chooseWeapon(pl, pWeapon)#1
   loop
 
   if nChoices > 1
+    clearWindow // in case weapon list is long
     rawDisplayf1("^D%s weapon:", pl=>s_name) // ctrl-D = clear to end of page
     i = 'A'
     pi = pl=>p_items
@@ -701,6 +702,10 @@ def chooseWeapon(pl, pWeapon)#1
       beep
     loop
   fin
+
+  // Re-display the opponent(s) since we cleared to make room for more weapons
+  clearWindow()
+  displayOpponents()
 
   // Apply the final selection
   if sel

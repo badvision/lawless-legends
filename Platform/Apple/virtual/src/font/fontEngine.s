@@ -920,7 +920,8 @@ Pa_Dn2b	LDA TtlWdth
 	!if DEBUG { +prChr '>' : +safeCout }
 	CMP #$8D
 	BNE Pa_Dn2c
-	INC Pa_iBgn
+	STY Pa_iBgn	; MH: before checking scroll-lock, account for...
+	INC Pa_iBgn	; ...the text we're outputting plus CR
 	JSR Pa_ScCk
 	DEC Pa_iBgn
 	LDA (PrsAdrL),Y

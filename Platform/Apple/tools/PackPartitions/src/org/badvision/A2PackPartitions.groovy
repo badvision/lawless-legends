@@ -5356,6 +5356,22 @@ end
             return first
         }
 
+        // For some weird reason, blockly sometimes puts <shadow> in place of <block>. We
+        // have not fixed this for the general case, only when it crops up in practice which
+        // so far is only in text_print and text_println.
+        def getBlockOrShadow(el)
+        {
+            def blk = el.block
+            if (blk)
+                return blk
+
+            def shadow = el.shadow
+            if (shadow)
+                return shadow
+
+            throw new Exception("block or shadow expected")
+        }
+
         def outTextBlock(valBlk, finishWithNewline, checkNoLog=false)
         {
             if (valBlk[0].@type == 'text')
@@ -5410,14 +5426,14 @@ end
                 printWarning "empty text_print block, skipping."
                 return
             }
-            def valBlk = getSingle(blk.value, valName).block
+            def valBlk = getBlockOrShadow(getSingle(blk.value, valName))
             assert valBlk.size() == 1
             outTextBlock(valBlk, blk.@type == 'text_println', true) // true=checkNoLog
         }
 
         def packTextPrintNum(blk)
         {
-            def valBlk = getSingle(blk.value, 'VALUE').block
+            def valBlk = getBlockOrShadow(getSingle(blk.value, 'VALUE'))
             assert valBlk.size() == 1
             outIndented("scriptDisplayStr(sprintf1(\"%d\", ")
             assert valBlk.size() == 1

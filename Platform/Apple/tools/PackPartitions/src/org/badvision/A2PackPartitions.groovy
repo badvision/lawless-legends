@@ -4776,32 +4776,71 @@ end
         // no end-of-marks yet, to avoid terminator between 2d and 3d
     }
 
+    def isValidSaveMarks(File saveFile)
+    {
+        if (!saveFile.exists() || saveFile.length() < SAVE_GAME_BYTES + 2)
+            return false
+
+        byte[] bytes = saveFile.bytes
+        int marksSize = (bytes[SAVE_GAME_BYTES] & 0xFF) | ((bytes[SAVE_GAME_BYTES + 1] & 0xFF) << 8)
+        if (marksSize != calcAutomapMarksSize() || bytes.length < SAVE_GAME_BYTES + 2 + marksSize)
+            return false
+
+        def expectedSizes = [:]
+        maps2D.each { k, v -> expectedSizes[v.num] = ((v.width + 7) >> 3) * v.height + 2 }
+        maps3D.each { k, v -> expectedSizes[v.num | 0x80] = ((v.width + 7) >> 3) * v.height + 2 }
+
+        int pos = SAVE_GAME_BYTES + 2
+        int limit = pos + marksSize - 1
+        def seen = [] as Set
+        while (true) {
+            if (pos > limit)
+                return false
+            int mapNum = bytes[pos] & 0xFF
+            if (mapNum == 0)
+                break
+            if (pos + 1 > limit)
+                return false
+            int fieldLen = bytes[pos + 1] & 0xFF
+            if (expectedSizes[mapNum] != fieldLen)
+                return false
+            if (!seen.add(mapNum))
+                return false
+            pos += fieldLen
+        }
+        return pos == limit && seen.size() == expectedSizes.size()
+    }
+
     def copyOrCreateSave(dstDir)
     {
         def prevSave = new File("build/prevGame/game.1.save.bin#0")
         def newSave  = new File("${dstDir}/game.1.save.bin")
         if (prevSave.exists()) {
-            copyIfNewer(prevSave, newSave)
-        }
-        else {
-            // Create empty save file
-            newSave.withOutputStream { outStream ->
-                // First, a big block for copying the small-object heap
-                // Per Peter Ferrie, it's necessary to write non-zeros here, so that
-                // when copied to a hard drive it doesn't end up as a sparse file.
-                (1..SAVE_GAME_BYTES).each { outStream.write( (byte) 0xbb) }
-
-                // Followed by empty automap marks
-                // Header: size of remaining marks data
-                int marksSize = calcAutomapMarksSize()
-                outStream.write((byte)(marksSize & 0xFF))
-                outStream.write((byte)((marksSize >> 8) & 0xFF))
-                // Then empty marks for each map
-                writeEmptyMarks(outStream, maps2D, 0)
-                writeEmptyMarks(outStream, maps3D, 0x80)
-                // And a terminator
-                outStream.write((byte)0)
+            if (isValidSaveMarks(prevSave)) {
+                Files.copy(prevSave.toPath(), newSave.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                return
             }
+            println "Note: discarding previous saved game (automap layout changed)."
+            prevSave.delete()
+        }
+
+        // Create empty save file
+        newSave.withOutputStream { outStream ->
+            // First, a big block for copying the small-object heap
+            // Per Peter Ferrie, it's necessary to write non-zeros here, so that
+            // when copied to a hard drive it doesn't end up as a sparse file.
+            (1..SAVE_GAME_BYTES).each { outStream.write( (byte) 0xbb) }
+
+            // Followed by empty automap marks
+            // Header: size of remaining marks data
+            int marksSize = calcAutomapMarksSize()
+            outStream.write((byte)(marksSize & 0xFF))
+            outStream.write((byte)((marksSize >> 8) & 0xFF))
+            // Then empty marks for each map
+            writeEmptyMarks(outStream, maps2D, 0)
+            writeEmptyMarks(outStream, maps3D, 0x80)
+            // And a terminator
+            outStream.write((byte)0)
         }
     }
 
@@ -4901,6 +4940,11 @@ end
                 def buildDir = new File("build").getCanonicalFile()
                 if (!buildDir.exists())
                     buildDir.mkdirs()
+
+                // Clear any previously extracted game files so deleting game.2mg forces a fresh save.
+                def prevGameDir = new File("build/prevGame")
+                if (prevGameDir.exists())
+                    prevGameDir.deleteDir()
 
                 // Also remove existing game image if any, for the same reason.
                 def gameFile = new File("game.2mg")

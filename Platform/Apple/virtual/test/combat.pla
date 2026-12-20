@@ -1,0 +1,72 @@
+word seed, low, high, expected
+word global = $3000
+word pl = $3100
+word item = $3200
+word other = $3300
+
+def rand16()#1
+  seed = (seed * 5 + 1) & $7FFF
+  return seed
+end
+def rawDisplayf2(fmt, a, b)#0
+  low = a
+  high = b
+end
+def scanModifiers(p, s)#1
+  return 12 // unrelated or duplicate custom skill
+end
+def findMatchingEquip(player, incoming)#1
+  return other
+end
+def equipItem(incoming)#0
+  incoming->b_flags = incoming->b_flags | ITEM_FLAG_EQUIP
+end
+def calcPlayerArmor(player)#0
+end
+def partyHasItem(which)#1
+  return which
+end
+// use gameloop min max rollDice getGameFlag setGameFlag
+// use combat rollDiceWithLuck calcNumAtt
+// use itemutil formatDice
+// use party doEquip
+// use questlog isTriggered
+
+if rollDiceWithLuck(15, 0) <> 15; return 1; fin
+if rollDiceWithLuck(16, 0) <> 16; return 2; fin
+if rollDiceWithLuck(31, 0) <> 31; return 3; fin
+if rollDiceWithLuck(255, 0) <> 255; return 4; fin
+seed = 17
+expected = rollDice($1610)
+seed = 17
+if rollDiceWithLuck($1610, 0) <> expected; return 5; fin
+seed = 42
+expected = rollDice($86FF)
+seed = 42
+if rollDiceWithLuck($86FF, 0) <> expected; return 6; fin
+formatDice($86FF)
+if low <> 263 or high <> 303; return 7; fin
+pl->b_handToHand = 5
+if calcNumAtt(pl, TRUE, NULL) <> 1; return 8; fin
+pl->b_handToHand = 6
+if calcNumAtt(pl, TRUE, NULL) <> 2; return 9; fin
+pl->b_handToHand = 8
+if calcNumAtt(pl, TRUE, NULL) <> 2; return 10; fin
+pl->b_handToHand = 9
+if calcNumAtt(pl, TRUE, NULL) <> 3; return 11; fin
+other->b_flags = $81
+item->b_flags = 0
+doEquip(pl, item)
+if other->b_flags <> 1 or item->b_flags <> $80; return 12; fin
+other->b_flags = $80
+item->b_flags = 1
+doEquip(pl, item)
+if other->b_flags <> 0 or item->b_flags <> $81; return 13; fin
+if isTriggered(0, 1); return 14; fin
+setGameFlag(0, TRUE)
+setGameFlag(255, TRUE)
+if !isTriggered(0, NULL); return 15; fin
+if !isTriggered(255, NULL); return 16; fin
+if !isTriggered(-1, 1); return 17; fin
+return 0
+done

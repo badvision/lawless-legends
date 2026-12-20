@@ -97,7 +97,7 @@ def rollDiceWithLuck(encoded, luck)#1
   word result
   nDice = (encoded >> 12) & $F  // must mask off replicated hi-bits
   dieSize = (encoded >> 8) & $F
-  result = encoded & $F
+  result = encoded & $FF
   while nDice
     droll = (rand16() % dieSize) + 1
     if luck > 0
@@ -267,8 +267,8 @@ def rollPlayerHit(pPlayer, pWeapon, pEnemy, sAction)
     chance = chance + (scanModifiers(pPlayer=>p_skills, pWeapon=>s_itemKind)*5)
     //combatDebug// if combatDebug; displayf1(" plyr skill=%d*5\n", scanModifiers(pPlayer=>p_skills, pWeapon=>s_itemKind)); fin
   else
-    chance = chance + scanModifiers(pPlayer=>p_skills, @S_HAND_TO_HAND)*5
-    //combatDebug// if combatDebug; displayf1(" h-t-h skill=%d*5\n", scanModifiers(pPlayer=>p_skills, @S_HAND_TO_HAND)); fin
+    chance = chance + pPlayer->b_handToHand*5
+    //combatDebug// if combatDebug; displayf1(" h-t-h skill=%d*5\n", pPlayer->b_handToHand); fin
   fin
   chance = chance - (max(0, pEnemy->b_enemyAttackRange - 5)) / 5)
   //combatDebug// if combatDebug; displayf1(" rng mod=%d\n", -max(0, pEnemy->b_enemyAttackRange - 5) / 5); fin
@@ -356,7 +356,7 @@ def playerMelee(pPlayer, pWeapon)#0
     dmg = pWeapon=>r_meleeDmg
   else
     // If using just fists, damage is nd4, where n is hand-to-hand skill + 1
-    dmg = encodeDice(scanModifiers(pPlayer=>p_skills, @S_HAND_TO_HAND)+1, 4, 0)
+    dmg = encodeDice(min(15, pPlayer->b_handToHand+1), 4, 0)
   fin
   //combatDebug// if combatDebug; displayf3("Base dmg: %dd%d+%d = ", (dmg>>12) & $F, (dmg >> 8) & $F, dmg & $FF); fin
   dmg = rollDiceWithLuck(dmg, pPlayer->b_luck)
@@ -375,7 +375,7 @@ def playerMelee(pPlayer, pWeapon)#0
     bonus = bonus + (scanModifiers(pPlayer=>p_skills, pWeapon=>s_itemKind)*2)
     //combatDebug// if combatDebug; displayf1(" plyr skill*2=%d\n", scanModifiers(pPlayer=>p_skills, pWeapon=>s_itemKind)*2); fin
   fin
-  if scanModifiers(pPlayer=>p_skills, @S_HAND_TO_HAND)
+  if pPlayer->b_handToHand
     bonus = bonus + (pPlayer->b_strength * 5)
     //combatDebug// if combatDebug; displayf1(" strngth*5=%d\n", pPlayer->b_strength * 5); fin
   fin
@@ -662,11 +662,12 @@ end
 def chooseWeapon(pl, pWeapon)#1
   byte nChoices, i, k
   word pi, sel
+  nChoices = 0
   pi = pl=>p_items
   sel = NULL
   while pi
     if pi->t_type == TYPE_WEAPON
-      pi->b_flags = pi->b_flags & !ITEM_FLAG_EQUIP // de-equip all weapons before selecting one
+      pi->b_flags = pi->b_flags & ~ITEM_FLAG_EQUIP // de-equip all weapons before selecting one
       nChoices++
       sel = pi // in case only one choice
     fin
@@ -884,7 +885,7 @@ def calcNumAtt(pl, isMelee, pWeapon)
     if pWeapon->b_flags & WEAPON_FLAG_SINGLE_USE; return 1; fin
     skillPts = scanModifiers(pl=>p_skills, pWeapon=>s_itemKind)
   elsif isMelee
-    skillPts = scanModifiers(pl=>p_skills, @S_HAND_TO_HAND)
+    skillPts = pl->b_handToHand
   fin
 
   if skillPts >= 9
@@ -964,8 +965,8 @@ end
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 def enemyCombatTurn(pe)#1
-  word pl, dodgeChance, pItem, damReduce
-  byte roll, dam, needShow
+  word pl, dodgeChance, pItem, damReduce, dam
+  byte roll, needShow
 
   // Choose a random target from amongst the fighting players
   roll = rand16() % nPartyFighting
@@ -988,11 +989,11 @@ def enemyCombatTurn(pe)#1
     fin
     pItem = pl=>p_items
     while pItem
-      if pItem->t_type == TYPE_ARMOR
-        dodgeChance = dodgeChance + (scanModifiers(pItem=>p_modifiers, S_AGILITY) * 5)
+      if pItem->t_type == TYPE_ARMOR and (pItem->b_flags & ITEM_FLAG_EQUIP)
+        dodgeChance = dodgeChance + (scanModifiers(pItem=>p_modifiers, @S_AGILITY) * 5)
         //combatDebug// if combatDebug
-        //combatDebug//   if scanModifiers(pItem=>p_modifiers, S_AGILITY)
-        //combatDebug//     displayf1(" +armor agil %dx5\n", scanModifiers(pItem=>p_modifiers, S_AGILITY))
+        //combatDebug//   if scanModifiers(pItem=>p_modifiers, @S_AGILITY)
+        //combatDebug//     displayf1(" +armor agil %dx5\n", scanModifiers(pItem=>p_modifiers, @S_AGILITY))
         //combatDebug//   fin
         //combatDebug// fin
       fin

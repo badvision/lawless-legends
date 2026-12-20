@@ -3723,11 +3723,14 @@ export def getStatInContext(statName)#1
     is streqi(statName, @S_GOLD);         return global=>w_gold
     is streqi(statName, @S_TIME);         return global->b_hour
     is streqi(statName, @S_BANK_BAL);     return global=>w_bankBal
-    is playerUsing <> NULL;               return getStat(playerUsing, statName)
     otherwise
+      // PLASMA comparisons return -1 for true, while this switch matches 1.
+      if playerUsing; return getStat(playerUsing, statName); fin
       p_player = global=>p_players
       while p_player
-        val = max(val, getStat(p_player, statName))
+        if p_player=>w_health > 0
+          val = max(val, getStat(p_player, statName))
+        fin
         p_player = p_player=>p_nextObj
       loop
   wend

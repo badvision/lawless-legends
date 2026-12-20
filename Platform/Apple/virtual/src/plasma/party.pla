@@ -463,7 +463,7 @@ def doEquip(player, item)#0
   else
     // Equipping a piece: be sure to unequip other matching piece (if any)
     match = findMatchingEquip(player, item)
-    if match; match->b_flags = item->b_flags & ~ITEM_FLAG_EQUIP; fin
+    if match; match->b_flags = match->b_flags & ~ITEM_FLAG_EQUIP; fin
     equipItem(item)
   fin
   calcPlayerArmor(player)

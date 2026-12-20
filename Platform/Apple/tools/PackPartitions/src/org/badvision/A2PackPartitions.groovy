@@ -3785,7 +3785,7 @@ class A2PackPartitions
                 }
                 assert (triggerFlag || triggerItem) : "Quest step requires either Trigger-Flag or Trigger-Item, or both"
 
-                def flagName = triggerFlag ? "GF_"+humanNameToSymbol(triggerFlag, true) : 0
+                def flagName = triggerFlag ? "GF_"+humanNameToSymbol(triggerFlag, true) : -1
                 def itemName = triggerItem ? escapeString(triggerItem) : "NULL"
                 out.println("  callback(${idx}, name, " +
                             "$flagName, $itemName, @step_${orderNum.toString().replace(".","_")})")

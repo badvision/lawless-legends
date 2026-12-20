@@ -2899,19 +2899,19 @@ class A2PackPartitions
             "\n============================== Automap Size Breakdown ==================================\n")
         int total = 0
         maps2D.each { k,v -> 
-            def size = 2 + ((v.width+7)>>3)*(v.height) // 2 = mapNum+len header
+            def size = 2 + marksPayload(v) // 2 = mapNum+len header
             def mapName = k.trim()
             reportWriter.println "$mapName: ${v.width} x ${v.height} = ${size} bytes"
             total += size
         }
         maps3D.each { k,v -> 
-            def size = 2 + ((v.width+7)>>3)*(v.height) // 2 = mapNum+len header
+            def size = 2 + marksPayload(v) // 2 = mapNum+len header
             def mapName = k.trim()
             reportWriter.println "$mapName: ${v.width} x ${v.height} = ${size} bytes"
             total += size
         }
         total += 1 // end of marks
-        reportWriter.println("\nTotal: $total of ${0x1400} max")
+        reportWriter.println("\nTotal: ${total + 2} of ${0x1400} max including size word")
     }
 
     def recordFlagUse(mapName, script, flagUses)
@@ -4597,6 +4597,7 @@ end
             assert totalSize < 256 : "too many maps"
             out.println("byte[] mapSizes = $totalSize // overall buffer size")
             mapSizes.sort().each { triple ->
+                assert triple[2] in 3..255 : "Invalid automap length: $triple"
                 def num = (triple[0] == '3D' ? 0x80 : 0) | triple[1]
                 out.println(String.format("byte            = \$%02X, \$%02X", num, triple[2]))
             }
@@ -4749,12 +4750,27 @@ end
         }
     }
 
+    static int marksPayload(map) {
+        int size = ((map.width + 7) >> 3) * map.height
+        assert size in 1..253 : "Automap payload for map ${map.num} exceeds record limits: $size"
+        return size
+    }
+
+    // Persist in the HDD so layout identity survives a clean build.
+    String marksLayout() {
+        def layout = []
+        [maps2D, maps3D].eachWithIndex { maps, type ->
+            maps.each { name, map -> layout << [type, name, map.num, map.width, map.height] }
+        }
+        return JsonOutput.toJson(layout)
+    }
+
     def calcAutomapMarksSize() {
         int size = 0
-        maps2D.each { k,v -> size += 2 + ((v.width+7)>>3)*(v.height) } // 2 = mapNum+len header
-        maps3D.each { k,v -> size += 2 + ((v.width+7)>>3)*(v.height) } // 2 = mapNum+len header
+        maps2D.each { k,v -> size += 2 + marksPayload(v) } // 2 = mapNum+len header
+        maps3D.each { k,v -> size += 2 + marksPayload(v) } // 2 = mapNum+len header
         size += 1 // end of marks
-        assert size < 0x1400 // $4C00.$6000 LOAD_SAVE_BUF for autosave_marks
+        assert size + 2 <= 0x1400 // $4C00.$6000 LOAD_SAVE_BUF for autosave_marks
         return size
     }
 
@@ -4767,9 +4783,8 @@ end
 
     def writeEmptyMarks(outStream, maps, flag) {
         maps.each { k, v ->
+            int size = marksPayload(v)
             outStream.write((byte)(v.num | flag))
-            def size = ((v.width + 7) >> 3) * v.height
-            assert size > 0 && size < 255
             outStream.write((byte)(size+2)) // +2 so it includes the header
             (1..size).each { outStream.write( (byte) 0) }
         }
@@ -4781,6 +4796,9 @@ end
         if (!saveFile.exists() || saveFile.length() < SAVE_GAME_BYTES + 2)
             return false
 
+        def layout = new File(saveFile.parentFile, 'game.layout.bin#0')
+        if (!layout.isFile() || layout.getText('UTF-8') != marksLayout())
+            return false
         byte[] bytes = saveFile.bytes
         int marksSize = (bytes[SAVE_GAME_BYTES] & 0xFF) | ((bytes[SAVE_GAME_BYTES + 1] & 0xFF) << 8)
         if (marksSize != calcAutomapMarksSize() || bytes.length < SAVE_GAME_BYTES + 2 + marksSize)
@@ -4813,15 +4831,17 @@ end
 
     def copyOrCreateSave(dstDir)
     {
-        def prevSave = new File("build/prevGame/game.1.save.bin#0")
+        int marksSize = calcAutomapMarksSize()
+        def prevSave = new File(previousRoot, "game.1.save.bin#0")
         def newSave  = new File("${dstDir}/game.1.save.bin")
         if (prevSave.exists()) {
             if (isValidSaveMarks(prevSave)) {
                 Files.copy(prevSave.toPath(), newSave.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 return
             }
-            println "Note: discarding previous saved game (automap layout changed)."
-            prevSave.delete()
+            if (prevSave.length() < SAVE_GAME_BYTES)
+                throw new IOException("Truncated save game in game.2mg")
+            println "Keeping the saved heap and resetting automap marks (layout changed or unknown)."
         }
 
         // Create empty save file
@@ -4829,11 +4849,13 @@ end
             // First, a big block for copying the small-object heap
             // Per Peter Ferrie, it's necessary to write non-zeros here, so that
             // when copied to a hard drive it doesn't end up as a sparse file.
-            (1..SAVE_GAME_BYTES).each { outStream.write( (byte) 0xbb) }
+            if (prevSave.exists())
+                outStream.write(prevSave.bytes, 0, SAVE_GAME_BYTES)
+            else
+                (1..SAVE_GAME_BYTES).each { outStream.write( (byte) 0xbb) }
 
             // Followed by empty automap marks
             // Header: size of remaining marks data
-            int marksSize = calcAutomapMarksSize()
             outStream.write((byte)(marksSize & 0xFF))
             outStream.write((byte)((marksSize >> 8) & 0xFF))
             // Then empty marks for each map
@@ -4844,7 +4866,83 @@ end
         }
     }
 
-    def createHddImage()
+    File previousRoot = new File("build/prevGame")
+
+    void buildImages() {
+        File stage = Files.createTempDirectory(new File("build").toPath(), "images-").toFile()
+        try {
+            previousRoot = new File(stage, "prevGame")
+            if (new File("game.2mg").exists()) {
+                a2copy.A2Copy.main(["-get", "game.2mg", "/", previousRoot.path] as String[])
+                if (!new File(previousRoot, "game.1.save.bin#0").isFile())
+                    throw new IOException("Cannot recover GAME.1.SAVE as BIN from game.2mg")
+            }
+            createHddImage(stage)
+            createFloppyImages(stage)
+            publishImages(stage)
+        } finally {
+            stage.deleteDir()
+        }
+    }
+
+    // Keep a recovery copy even after success, including retired floppies.
+    void publishImages(File stage) {
+        if (!new File(stage, "game.2mg").isFile())
+            throw new IOException("Missing HDD image")
+        def names = (1..MAX_DISKS).collect { "game${it}.dsk".toString() } + ["game.2mg"]
+        def backup = new File("build/previousDisks")
+        Files.createDirectories(backup.toPath())
+        def changed = []
+        try {
+            names.each { name ->
+                def dest = new File(name).toPath()
+                def candidate = new File(stage, name).toPath()
+                def original = new File(backup, name).toPath()
+                boolean exists = Files.exists(dest)
+                if (exists) {
+                    def copy = new File(stage, "old-" + name).toPath()
+                    Files.copy(dest, copy)
+                    Files.move(copy, original, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                }
+                if (Files.exists(candidate))
+                    Files.move(candidate, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                else if (exists)
+                    Files.delete(dest)
+                changed << [dest, exists ? original : null]
+            }
+        } catch (IOException failure) {
+            changed.reverseEach { dest, original ->
+                try {
+                    if (original)
+                        Files.copy(original, dest, StandardCopyOption.REPLACE_EXISTING)
+                    else
+                        Files.deleteIfExists(dest)
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback)
+                }
+            }
+            throw failure
+        }
+    }
+
+    void makeImage(File stage, String name, String template, File root) {
+        def image = new File(stage, name)
+        def base = jitCopy(new File("build/data/disks/" + template))
+        new GZIPInputStream(new FileInputStream(base)).withCloseable {
+            Files.copy(it, image.toPath())
+        }
+        a2copy.A2Copy.main(["-put", image.path, "/", root.path] as String[])
+        def extracted = new File(stage, name + ".check")
+        a2copy.A2Copy.main(["-get", image.path, "/", extracted.path] as String[])
+        root.eachFile { src ->
+            def key = src.name.toLowerCase().split('#')[0]
+            def actual = extracted.listFiles().find { it.name.split('#')[0] == key }
+            if (!actual || !Arrays.equals(src.bytes, actual.bytes))
+                throw new IOException("Failed to verify ${src.name} in $name")
+        }
+    }
+
+    def createHddImage(File stage)
     {
         //println "Creating hdd image."
 
@@ -4858,18 +4956,11 @@ end
         // If we preserved a previous save game, copy it to the new image.
         copyOrCreateSave("build/root")
 
-        // Decompress the base image.
-        // No need to delete old file; that was done by outer-level code.
-        def dst = new File("game.2mg")
-        Files.copy(new GZIPInputStream(new FileInputStream(
-            jitCopy(new File("build/data/disks/base_5m.2mg.gz")))), dst.toPath())
-
-        // Now put the files into the image
-        String[] args = ["-put", "game.2mg", "/", "build/root"]
-        new a2copy.A2Copy().main(args)
+        new File("build/root/game.layout.bin").setText(marksLayout(), "UTF-8")
+        makeImage(stage, "game.2mg", "base_5m.2mg.gz", new File("build/root"))
     }
 
-    def createFloppyImages()
+    def createFloppyImages(File stage)
     {
         //println "Creating floppy images."
 
@@ -4902,14 +4993,7 @@ end
 
             copyIfNewer(new File(hddDir, "game.part.${i}.bin"), new File(rootDir, "game.part.${i}.bin"))
 
-            // Unzip a fresh empty disk image
-            def dst = new File("game${i}.dsk")
-            Files.copy(new GZIPInputStream(new FileInputStream(
-                jitCopy(new File("build/data/disks/base_140k.dsk.gz")))), dst.toPath())
-
-            // Now put the files into the image
-            String[] args = ["-put", "game${i}.dsk", "/", "build/root${i}"]
-            new a2copy.A2Copy().main(args)
+            makeImage(stage, "game${i}.dsk", "base_140k.dsk.gz", rootDir)
         }
     }
 
@@ -4941,28 +5025,8 @@ end
                 if (!buildDir.exists())
                     buildDir.mkdirs()
 
-                // Clear any previously extracted game files so deleting game.2mg forces a fresh save.
-                def prevGameDir = new File("build/prevGame")
-                if (prevGameDir.exists())
-                    prevGameDir.deleteDir()
-
-                // Also remove existing game image if any, for the same reason.
-                def gameFile = new File("game.2mg")
-                if (gameFile.exists())
-                {
-                    // We want to preserve any existing saved game, so grab files from the old image.
-                    String[] args2 = ["-get", "game.2mg", "/", "build/prevGame"]
-                    new a2copy.A2Copy().main(args2)
-
-                    // Then delete the old image.
-                    gameFile.delete()
-                }
-
-                // Also remove existing floppy disks for this game.
+                // Remove stale partition inputs only. Keep live images through the build.
                 for (int i=1; i<=MAX_DISKS; i++) {
-                    def diskFile = new File("game${i}.dsk")
-                    if (diskFile.exists())
-                        diskFile.delete()
                     def partFile = new File("build/root/game.part.${i}.bin")
                     if (partFile.exists())
                         partFile.delete()
@@ -4994,8 +5058,7 @@ end
                 inst2.pack(xmlFile, dataIn)
 
                 // And create the final disk images
-                inst2.createHddImage()
-                inst2.createFloppyImages()
+                inst2.buildImages()
             }
             catch (Throwable t) {
                 reportWriter.println "Packing error:\n${t.message}"
@@ -5017,13 +5080,14 @@ end
                 reportFile.eachLine { println it }
                 if (!nowarn)
                     watcher.error(t.message, inst2 ? inst2.getContextStr() : inst1 ? inst1.getContextStr() : 'outer')
+                throw t
             }
 
             if (inst2.nWarnings > 0) {
                 reportWriter.println(
                     "\n============================== Packing warnings ==================================\n")
                 reportWriter.println inst2.warningBuf.toString()
-                reportWriter.write()
+                reportWriter.flush()
                 if (!nowarn)
                     watcher.warnings(inst2.nWarnings, inst2.warningBuf.toString())
             }

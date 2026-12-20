@@ -155,7 +155,10 @@ scan: !zone
 	beq .ret	; if match, Z=1 and C=1
 	iny
 	lda (pBuf),y
-	clc
+	cmp #3
+	bcs +
+	brk
++	clc
 	adc pBuf
 	sta pBuf
 	bcc -
@@ -194,7 +197,10 @@ _writeMarks: !zone
 	sta ldrhi
 	ldx $4000
 	ldy $4001
-	jsr roundup	; round up size to nearest whole block
+	cpy #$14
+	bcc +
+	brk
++	jsr roundup	; round up size to nearest whole block
 	lda #cmdread
 	sec
 	jsr callProRWTS
@@ -206,6 +212,13 @@ _writeMarks: !zone
 .outer	ldy #0
 	lda (pTmp),y
 	beq .end
+	iny
+	lda (pTmp),y
+	cmp #3
+	bcs +
+	brk		; invalid record cannot advance or has no payload
++	dey
+	lda (pTmp),y
 	jsr scan
 	iny
 	lda (pTmp),y	; need length in any case

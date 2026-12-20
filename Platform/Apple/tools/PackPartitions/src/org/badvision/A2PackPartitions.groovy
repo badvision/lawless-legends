@@ -778,7 +778,7 @@ class A2PackPartitions
                 if (rows[y][x])
                     filled += 1
             }
-            if (filled > rows[0].size() / 2)
+            if (filled > rows.size() / 2)
                 width = x+1
         }
 
@@ -1376,7 +1376,6 @@ class A2PackPartitions
                     int lrchan = sm.getChannel() & 1
                     int velocity = sm.getData2()
                     int vol = velocity >> 3
-                    totaltime = time
                     //System.out.println(((sm.getCommand() == NOTE_ON) ? "on" : "off") +
                     //                   " time=" + time +
                     //                   " onote/oct=" + onote + "/" + octave +
@@ -1394,20 +1393,20 @@ class A2PackPartitions
                     {
                         //  Percussion
                         if (vol > 0) {
+                            totaltime = time
                             outBuf.put((byte)deltatime)
-                            outBuf.put((byte)(note ^ 0x40))
+                            outBuf.put((byte)(key ^ 0x40))
                             outBuf.put((byte)((lrchan << 7) | vol))
-                            outBuf.put((byte)(msg.channel + 1))
-                            outBuf.put((byte)vol)
                             if (extperchan == 9) { // Play percussion on both channels if no extended percussion
                                 outBuf.put((byte)0)
-                                outBuf.put((byte)(note ^ 0x40))
+                                outBuf.put((byte)(key ^ 0x40))
                                 outBuf.put((byte)vol) // omits channel
                             }
                         }
                     }
                     else {
                         // Note
+                        totaltime = time
                         outBuf.put((byte)deltatime)
                         outBuf.put((byte)(0x80 | (octave << 4) | onote))
                         outBuf.put((byte)((lrchan << 7) | vol))
@@ -1418,6 +1417,8 @@ class A2PackPartitions
             }
         }
 
+        // End marker is a complete three-byte event, as in cvtmid.py.
+        outBuf.put((byte)0).put((byte)0).put((byte)0)
         // Compress and store the resulting buffer
         def num = songs.size() + 1
         songs[midiFile.name] = [num:num, buf:compress(unwrapByteBuffer(outBuf))]
@@ -2000,7 +2001,10 @@ class A2PackPartitions
     def calcDiskBits(disks)
     {
         int out = 0
-        disks.each { out |= (1<<(it-1)) }
+        disks.each {
+            assert it in 1..MAX_DISKS : "Invalid partition $it"
+            out |= (1 << (it-1))
+        }
         return out
     }
 
@@ -2019,12 +2023,16 @@ class A2PackPartitions
         // Then output 2D maps, 3d maps, portraits, and full screen images
         tmp.put((byte) maps2D.size())
         maps2D.each { k, v ->
-            tmp.put((byte) calcDiskBits(chunkDisks[["map2D", k].toString()]))
+            def bits = calcDiskBits(chunkDisks[["map2D", k].toString()])
+            assert bits : "No partition for map $k"
+            tmp.put((byte) bits)
         }
 
         tmp.put((byte) maps3D.size())
         maps3D.each { k, v ->
-            tmp.put((byte) calcDiskBits(chunkDisks[["map3D", k].toString()]))
+            def bits = calcDiskBits(chunkDisks[["map3D", k].toString()])
+            assert bits : "No partition for map $k"
+            tmp.put((byte) bits)
         }
 
         tmp.put((byte) portraits.size())
@@ -2105,13 +2113,14 @@ class A2PackPartitions
             partChunks << [partNum:partNum, chunks:chunks, spaceUsed:spaceUsed]
             totalUnused += spaceUnused
         }
-        assert allMaps.isEmpty : "All data must fit within $MAX_DISKS disks."
+        assert mapsTodo.isEmpty() : "Cannot fit ${mapsTodo[0]} within $MAX_DISKS disks."
         reportWriter.println String.format("\nTotal space  on floppies: %6.1fK", totalFloppySpace / 1024.0)
         reportWriter.println String.format("Total unused on floppies: %6.1fK", totalUnused / 1024.0)
 
         // If any stories, add them in a special final chunk.
         if (stories.size() > 0) {
             storyPartition = partChunks.size() + 1
+            assert storyPartition <= MAX_DISKS : "Stories require partition $storyPartition, beyond the $MAX_DISKS-bit disk mask."
             def chunks = [:] as LinkedHashMap
             def spaceUsed = CHUNK_HEADER_SIZE
             stories.each { k, v ->
@@ -2710,9 +2719,13 @@ class A2PackPartitions
 
             // Now that we have them all, cross-reference with the "flags" sheet
             def sheetFlags = [:]
+            def firstRow = [:]
             def el = data.global.sheets.sheet.find { it?.@name.equalsIgnoreCase("flags") }
-            el.rows.row.each { row ->
-                def elname = parseStringAttr(row, "name").toLowerCase();
+            el.rows.row.eachWithIndex { row, index ->
+                def elname = parseStringAttr(row, "name").trim().toLowerCase()
+                if (firstRow.containsKey(elname))
+                    throw new Exception("Duplicate flag '$elname' in rows ${firstRow[elname]} and ${index+1}")
+                firstRow[elname] = index+1
                 def elnum = parseByteAttr(row, "number");
                 sheetFlags[elname] = elnum;
             }
@@ -2745,7 +2758,7 @@ class A2PackPartitions
             assert els.size() == 1
             def first = els[0]
             assert first.@name == "NAME"
-            def flg = first.text().toLowerCase()
+            def flg = first.text().trim().toLowerCase()
             gameFlags << flg
             // Must traverse following blocks
             data.iterator().each {
@@ -5945,13 +5958,13 @@ end
                     out << "parseDec(getStringResponse())"
                     break
                 case 'logic_compare':
-                    packLogicCompare(blk)
+                    out << "("; packLogicCompare(blk); out << ")"
                     break
                 case 'math_arithmetic':
-                    packMathArithmetic(blk)
+                    out << "("; packMathArithmetic(blk); out << ")"
                     break
                 case 'logic_operation':
-                    packLogicOperation(blk)
+                    out << "("; packLogicOperation(blk); out << ")"
                     break
                 case 'logic_negate':
                     packLogicNegate(blk)

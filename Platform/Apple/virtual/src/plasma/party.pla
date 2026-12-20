@@ -509,6 +509,16 @@ def displayDone()#1
 end
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// Only add the amount that fits. The caller unlinks an exhausted source.
+def moveStack(dest, src)#1
+  word amount
+  amount = min(STACK_MAX - dest=>w_count, src=>w_count)
+  if amount <= 0; return FALSE; fin
+  dest=>w_count = dest=>w_count + amount
+  src=>w_count = src=>w_count - amount
+  return TRUE
+end
+
 // Trade an item to another player/npc
 def doTrade(player, item)#1
   word destPlayer, destItem
@@ -538,8 +548,9 @@ def doTrade(player, item)#1
       destItem = scanForNamedObj(destPlayer=>p_items, item=>s_name)
       if destItem
         if destItem->t_type == TYPE_FANCY_ITEM and destItem=>w_count > 0
+          if !moveStack(destItem, item); return displayResult("Stack full.", TRUE); fin
+          if item=>w_count; return displayResult("Moved what fit.", FALSE); fin
           removeFromList(@player=>p_items, item)
-          destItem=>w_count = min(30000, destItem=>w_count + item=>w_count)
           return displayDone
         fin
       fin
@@ -594,7 +605,8 @@ def doJoin(player, item)#1
   while match
     if match <> item and match->t_type == TYPE_FANCY_ITEM
       if streqi(match=>s_name, item=>s_name)
-        item=>w_count = min(30000, item=>w_count + match=>w_count)
+        if !moveStack(item, match); break; fin
+        if match=>w_count; return 1; fin
         *pPrev = match=>p_nextObj
         match = match=>p_nextObj
         anyJoined = TRUE

@@ -35,9 +35,6 @@ const CLOCK_ADV_COMBAT_SECS  = 0
 const RAY_TABLE_START = $A800
 const RAY_TABLE_SIZE  = $1781
 
-// Max gold
-const GOLD_MAX = 20000
-
 include "globalDefs.plh"
 include "playtype.plh"
 include "gen_images.plh"
@@ -3400,7 +3397,7 @@ end
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Add gold, return the amount
 export def addGold(amount)#1
-  if amount <= 0; return 0; fin
+  if amount <= 0 or global=>w_gold >= GOLD_MAX; return 0; fin
   amount = min(amount, GOLD_MAX - global=>w_gold)
   global=>w_gold = global=>w_gold + amount
   return amount
@@ -3408,7 +3405,7 @@ end
 
 // Pay out gold, return the amount
 export def payGold(amount)#1
-  if amount > global=>w_gold
+  if amount <= 0 or amount > global=>w_gold
     return 0
   fin
   global=>w_gold = global=>w_gold - amount
@@ -3490,16 +3487,19 @@ end
 //           3 = combined with existing stackable
 export def fullAddItem(pItem, doit)#1
   word pPlayer, pComp, addToPlayer
+  if pItem->t_type == TYPE_FANCY_ITEM and pItem=>w_count > STACK_MAX; return -1; fin
   pPlayer = global=>p_players
   addToPlayer = NULL
   while pPlayer
     pComp = scanForNamedObj(pPlayer=>p_items, pItem=>s_name)
     if pComp
-      if pComp->t_type == TYPE_FANCY_ITEM and pComp=>w_count > 0
-        pComp=>w_count =  min(30000, pComp=>w_count + pItem=>w_count)
-        return 3 // combined
-      fin
-      if !pComp=>w_price
+      if pComp->t_type == TYPE_FANCY_ITEM and pComp=>w_count > 0 and pItem=>w_count > 0
+        if pItem=>w_count <= STACK_MAX - pComp=>w_count
+          if doit; pComp=>w_count = pComp=>w_count + pItem=>w_count; fin
+          return 3 // combined
+        fin
+        // Try another player or keep this as a separate stack if there is room.
+      elsif !pComp=>w_price
         return 0 // dupe quest item
       fin
     fin
@@ -3699,7 +3699,14 @@ end
 export def adjustPartyStat(statName, val)#0
   word p_player
   when 1
-    is streqi(statName, @S_GOLD);         global=>w_gold = max(0, global=>w_gold + val); needShowParty = TRUE; break
+    is streqi(statName, @S_GOLD)
+      if val > 0
+        addGold(val)
+      else
+        global=>w_gold = max(0, global=>w_gold + val)
+      fin
+      needShowParty = TRUE
+      break
     is streqi(statName, @S_TIME);         setHour(global->b_hour + val); break;
     is streqi(statName, @S_BANK_BAL);     global=>w_bankBal = global=>w_bankBal + val; break
     otherwise
@@ -3754,7 +3761,7 @@ export def setStat(player, statName, val)#0
     is streqi(statName, @S_AIMING);       player->b_aiming = clampByte(val); break
     is streqi(statName, @S_HAND_TO_HAND); player->b_handToHand = clampByte(val); break
     is streqi(statName, @S_DODGING);      player->b_dodging = clampByte(val); break
-    is streqi(statName, @S_GOLD);         global=>w_gold = max(0, val); needShowParty = TRUE; break
+    is streqi(statName, @S_GOLD);         global=>w_gold = min(GOLD_MAX, max(0, val)); needShowParty = TRUE; break
     is streqi(statName, @S_TIME);         setHour(val); break;
     is streqi(statName, @S_XP);           addXP(player, val - player=>w_curXP); needShowParty = TRUE; break
     is streqi(statName, @S_SP);           player->b_skillPoints = clampByte(max(0, val)); needShowParty = TRUE; break

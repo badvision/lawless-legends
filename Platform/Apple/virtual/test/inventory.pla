@@ -1,0 +1,51 @@
+word global = $3000
+word pl = $3100
+word dest = $3200
+word src = $3300
+
+def streqi(a, b)#1
+  return a == b
+end
+def countList(head)#1
+  if head; return 1; fin
+  return 0
+end
+def displayResult(msg, bell)#1
+  return 0
+end
+// use gameloop min scanForNamedObj roomInPack addToList fullAddItem
+// use party moveStack doJoin
+global=>p_players = pl
+pl=>p_items = dest
+pl->b_packSize = 1
+dest->t_type = TYPE_FANCY_ITEM
+src->t_type = TYPE_FANCY_ITEM
+dest=>w_price = 1
+src=>w_price = 1
+dest=>w_count = 10
+src=>w_count = 3
+if fullAddItem(src, FALSE) <> 3; return 1; fin
+if dest=>w_count <> 10; return 2; fin
+if fullAddItem(src, TRUE) <> 3; return 3; fin
+if dest=>w_count <> 13; return 4; fin
+dest=>w_count = 29999
+src=>w_count = 1
+if fullAddItem(src, TRUE) <> 3; return 5; fin
+if fullAddItem(src, TRUE) <> -1; return 6; fin
+if dest=>w_count <> 30000; return 7; fin
+dest=>w_count = 20000
+src=>w_count = 20000
+pl->b_packSize = 2
+if fullAddItem(src, FALSE) <> 1; return 8; fin
+if dest=>p_nextObj; return 9; fin
+if fullAddItem(src, TRUE) <> 1; return 10; fin
+if dest=>p_nextObj <> src; return 11; fin
+if !doJoin(pl, dest); return 12; fin
+if dest=>w_count <> 30000 or src=>w_count <> 10000; return 13; fin
+if dest=>p_nextObj <> src; return 14; fin
+if moveStack(dest, src); return 15; fin
+dest=>w_count = 20000
+if !doJoin(pl, dest); return 16; fin
+if dest=>p_nextObj or dest=>w_count <> 30000; return 17; fin
+return 0
+done

@@ -1255,8 +1255,13 @@ def lootItem(ppItems, lootChance, lootCode)#0
 
   pComp = scanForNamedObj(*ppItems, pItem=>s_name)
   if pComp and pItem->t_type == TYPE_FANCY_ITEM
-    pComp=>w_count = min(30000, pComp=>w_count + pItem=>w_count)
-  elsif fullAddItem(pItem, FALSE) >= 1 // trial-run, don't add to main inv
+    if pItem=>w_count <= STACK_MAX - pComp=>w_count
+      pComp=>w_count = pComp=>w_count + pItem=>w_count
+      if fullAddItem(pComp, FALSE) >= 1; return; fin
+      pComp=>w_count = pComp=>w_count - pItem=>w_count
+    fin
+  fin
+  if fullAddItem(pItem, FALSE) >= 1 // trial-run, don't add to main inv
     addToList(ppItems, pItem)
   fin
 end
@@ -1307,7 +1312,7 @@ def collectLootAndXP()#0
       lootItem(@pItems, enemy->b_lootChance1, enemy->b_lootCode1)
     fin
     while enemy
-      gold = gold + rollDiceWithLuck(enemy=>r_goldLoot, global=>p_players->b_luck)
+      gold = min(GOLD_MAX, gold + rollDiceWithLuck(enemy=>r_goldLoot, global=>p_players->b_luck))
       xp = xp + rollDiceWithLuck(enemy=>r_enemyXP, global=>p_players->b_luck)
       enemy = enemy=>p_nextObj
     loop
@@ -1321,7 +1326,7 @@ def collectLootAndXP()#0
     while pItems
       pItem = pItems
       pItems = pItems=>p_nextObj
-      fullAddItem(pItem, TRUE)
+      if fullAddItem(pItem, TRUE) < 1; displayf1("No room for %s.\n", pItem=>s_name); fin
     loop
   fin
 

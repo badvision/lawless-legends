@@ -14,6 +14,8 @@ const FALSE = 0
 const TRUE  = 1
 const NULL  = 0
 const INT_MAX = 32767
+const GOLD_MAX = 20000
+const STACK_MAX = 30000
 const INT_MIN = -32768
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

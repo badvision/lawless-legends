@@ -59,7 +59,8 @@ end
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 def isTriggered(triggerFlag, triggerItem)#1
-  if triggerFlag; return getGameFlag(triggerFlag); fin
+  // An explicit flag takes precedence over an item. Only -1 means absent.
+  if triggerFlag <> -1; return getGameFlag(triggerFlag); fin
   if triggerItem; return partyHasItem(triggerItem); fin
   return FALSE
 end

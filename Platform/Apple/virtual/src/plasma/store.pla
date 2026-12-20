@@ -233,10 +233,18 @@ def browseItem(num)#0
       pItemutilModule()=>itemutil_displayItemName(pItem)
       if !storeAskYN; return; fin
 
+      if pItem->t_type == TYPE_FANCY_ITEM and pItem=>w_count > STACK_MAX
+        displayMsg("Stack too large.", TRUE, 400)
+        return
+      fin
       pComp = scanForNamedObj(pPlayer=>p_items, pItem=>s_name)
       if pComp
         if pItem->t_type == TYPE_FANCY_ITEM and pItem=>w_count > 0
-          pComp=>w_count = min(30000, pComp=>w_count + pItem=>w_count)
+          if pItem=>w_count > STACK_MAX - pComp=>w_count
+            displayMsg("Stack full.", TRUE, 400)
+            return
+          fin
+          pComp=>w_count = pComp=>w_count + pItem=>w_count
         else
           displayMsg("Duplicate item.", TRUE, 400) // beep, pause 400
           return
@@ -329,14 +337,14 @@ def iterateSellables(skipItems, markdownRatio)#1
   while pItem
     ok = pItem=>w_price > 0
     if pItem->t_type == TYPE_FANCY_ITEM
-      ok = pItem=>w_count > 0 // too much trouble to figure out prices of stackables
+      ok = ok and pItem=>w_count > 0 and pItem=>w_storeAmount > 0
     elsif pItem->t_type == TYPE_WEAPON or pItem->t_type == TYPE_ARMOR
       if pItem->b_flags & ITEM_FLAG_EQUIP; ok = FALSE; fin // don't sell equipped things
     fin
     if ok
       price = max(0, pItem=>w_price - addRatio(pItem=>w_price, markdownRatio))
       price = price + addRatio(price, charmRatio)
-      if !price; ok = FALSE; fin
+      if price <= 0; ok = FALSE; fin
     fin
     if ok
       if totalItems >= skipItems and itemsOnPage < PAGE_SIZE
@@ -366,6 +374,29 @@ def displaySellPage(markdownRatio, pageNum, nPages)#1
 end
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// Check available gold space before multiplying signed 16-bit values.
+def completeSale(pItem, quant, price)#1
+  word remaining
+  remaining = 0
+  if pItem->t_type == TYPE_FANCY_ITEM and pItem=>w_count
+    if pItem=>w_storeAmount <= 0; return 0; fin
+    if quant > pItem=>w_count / pItem=>w_storeAmount; return 0; fin
+  elsif quant <> 1
+    return 0
+  fin
+  if price <= 0 or quant <= 0 or global=>w_gold >= GOLD_MAX; return 0; fin
+  if quant > (GOLD_MAX - global=>w_gold) / price; return 0; fin
+  if pItem->t_type == TYPE_FANCY_ITEM and pItem=>w_count
+    remaining = pItem=>w_count - (quant * pItem=>w_storeAmount)
+  fin
+  if remaining
+    pItem=>w_count = remaining
+  else
+    removeFromList(@pPlayer=>p_items, pItem)
+  fin
+  return addGold(quant * price)
+end
+
 def sellItem(num)#0
   word pItem, price, quant, gain
 
@@ -377,7 +408,9 @@ def sellItem(num)#0
   if !storeAskYN; return; fin
 
   // For countable items, sell in sets of w_storeAmount
+  quant = 1
   if pItem->t_type == TYPE_FANCY_ITEM and pItem=>w_count
+    if pItem=>w_storeAmount <= 0; return; fin
     if pItem=>w_count < pItem=>w_storeAmount
       displayMsg("Must have at least ", FALSE, 0)
       rawDisplayf1("%d to sell.", pItem=>w_storeAmount)
@@ -388,18 +421,12 @@ def sellItem(num)#0
       quant = askQuantity(quant, pItem=>w_storeAmount)
       if !quant; return; fin
     fin
-    gain = quant * price
-    if (quant * pItem=>w_storeAmount) < pItem=>w_count
-      pItem=>w_count = pItem=>w_count - (quant * pItem=>w_storeAmount)
-    else
-      removeFromList(@pPlayer=>p_items, pItem)
-    fin
-  else
-    gain = price
-    removeFromList(@pPlayer=>p_items, pItem)
   fin
-
-  gain = addGold(gain)
+  gain = completeSale(pItem, quant, price)
+  if !gain
+    displayMsg("Cannot carry that much gold.", TRUE, 800)
+    return
+  fin
   displayMsg("Sold for ", FALSE, 0)
   rawDisplayf1("%d gold.", gain)
   pause(800)

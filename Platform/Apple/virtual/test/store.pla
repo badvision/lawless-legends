@@ -1,0 +1,34 @@
+word global = $3000
+word pPlayer = $3100
+word item = $3200
+word failed
+def fatal(message)#0
+  failed = 1
+end
+// use gameloop min addGold payGold removeFromList
+// use store completeSale
+
+global=>w_gold = 19999
+if addGold(2) <> 1; return 1; fin
+if addGold(1); return 2; fin
+global=>w_gold = 21000
+if addGold(1) or global=>w_gold <> 21000; return 3; fin
+if payGold(-1); return 4; fin
+if payGold(21000) <> 21000; return 5; fin
+pPlayer=>p_items = item
+item->t_type = TYPE_FANCY_ITEM
+item=>w_count = 400
+if completeSale(item, 1, 100); return 6; fin
+item=>w_storeAmount = 1
+if completeSale(item, 400, 100); return 7; fin
+if completeSale(item, 1, 32767); return 8; fin
+if item=>w_count <> 400 or global=>w_gold; return 9; fin
+if completeSale(item, 200, 100) <> 20000; return 10; fin
+if completeSale(item, 1, 1); return 11; fin
+if item=>w_count <> 200 or global=>w_gold <> 20000; return 12; fin
+payGold(100)
+item=>w_storeAmount = 2
+if completeSale(item, 100, 1) <> 100; return 13; fin
+if pPlayer=>p_items or failed; return 14; fin
+return 0
+done

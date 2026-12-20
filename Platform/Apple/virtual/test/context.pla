@@ -1,0 +1,31 @@
+// Use pointer identity for the three system-stat names.
+byte[] S_GOLD = "Gold"
+byte[] S_TIME = "Time"
+byte[] S_BANK_BAL = "Bank"
+word global = $3000
+word first = $3100
+word second = $3200
+word playerUsing = 0
+def streqi(left, right)#1
+  if left == right; return 1; fin // streqi returns exactly 1 for a match
+  return 0
+end
+def getStat(player, stat)#1
+  return player->b_handToHand
+end
+// use gameloop max getStatInContext
+
+global=>p_players = first
+first=>p_nextObj = second
+first=>w_health = 10
+first->b_handToHand = 2
+second->b_handToHand = 9
+if getStatInContext(1) <> 2; return 1; fin
+second=>w_health = 10
+if getStatInContext(1) <> 9; return 2; fin
+playerUsing = first
+if getStatInContext(1) <> 2; return 3; fin
+global=>w_gold = 27
+if getStatInContext(@S_GOLD) <> 27; return 4; fin
+return 0
+done

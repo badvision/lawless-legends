@@ -40,9 +40,9 @@ end
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 def formatDice(encoded)#1
   byte nDice, dieSize, add
-  nDice = encoded >> 12
+  nDice = (encoded >> 12) & $F
   dieSize = (encoded >> 8) & $F
-  add = encoded & $F
+  add = encoded & $FF
   rawDisplayf2("%d-%d", nDice+add, (nDice*dieSize)+add)
   return 0
 end

@@ -64,8 +64,8 @@ checkIsUp
 	sta movementBuffer
 	
 	lda mapPosY
-	cmp #1
-	bcc ++
+	ora mapPosY+1
+	beq ++
 	
 	lda posY
 	cmp #5
@@ -109,8 +109,8 @@ checkIsLeft
 	sta movementBuffer
 	
 	lda mapPosX
-	cmp #1
-	bcc ++
+	ora mapPosX+1
+	beq ++
 
 	lda posX
 	cmp #5

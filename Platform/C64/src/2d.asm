@@ -148,8 +148,7 @@ sec
 sbc #8
 sta mapPosXMax
 lda MAP_DATA+1
-sec
-sbc #0
+sbc #0 ;Keep the borrow from the low byte
 sta mapPosXMax+1
 
 lda MAP_DATA+2 ;then for y
@@ -157,8 +156,7 @@ sec
 sbc #8
 sta mapPosYMax
 lda MAP_DATA+3
-sec
-sbc #0
+sbc #0 ;Keep the borrow from the low byte
 sta mapPosYMax+1
 
 ;Set length of a single row
@@ -212,8 +210,6 @@ sta $dd00
 lda #%01111000
 sta $d018
 
-cli ;Allow IRQ's
-
 ;Draw a map
 jsr drawMap
 
@@ -257,6 +253,8 @@ sta $d01b
 ;Set player on the screen
 jsr setPlayer
 jsr searchText
+
+cli ;Movement needs the initialized map offset and shared drawing pointers
 
 ;Infinity Loop!
 jmp *

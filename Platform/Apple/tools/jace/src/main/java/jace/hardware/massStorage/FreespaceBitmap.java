@@ -53,12 +53,13 @@ public class FreespaceBitmap extends DiskNode {
 
     @Override
     public void readBlock(int sequence, byte[] buffer) throws IOException {
+        java.util.Arrays.fill(buffer, (byte) 0);
         int startBlock = sequence * ProDOSConstants.BLOCK_SIZE * 8;
         int endBlock = (sequence + 1) * ProDOSConstants.BLOCK_SIZE * 8;
         for (int i = startBlock; i < endBlock; i++) {
             if (!getOwnerFilesystem().isBlockAllocated(i)) {
                 int pos = (i - startBlock) / 8;
-                int bit = 1 << (i % 8);
+                int bit = ProDOSConstants.bitmapMask(i);
                 buffer[pos] |= bit;
             }
         }

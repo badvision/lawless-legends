@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * ProDOS disk writer for .2mg disk images.
@@ -28,6 +30,9 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
     private final int totalBlocks;
     private final BitSet bitmap;
     private boolean bitmapModified;
+    private final int bitmapStart;
+    private final BitSet reserved = new BitSet();
+    private Map<Integer, byte[]> undo;
 
     /**
      * Opens a ProDOS disk image for writing.
@@ -43,27 +48,52 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
         this.diskFile = diskFile;
         this.raf = new RandomAccessFile(diskFile, "rw");
 
-        // Read and validate 2MG header
-        byte[] magic = new byte[4];
-        raf.readFully(magic);
-        if (!Arrays.equals(magic, ProDOSConstants.MG2_MAGIC)) {
+        try {
+            byte[] magic = new byte[4];
+            raf.readFully(magic);
+            long length = raf.length();
+            if (Arrays.equals(magic, ProDOSConstants.MG2_MAGIC)) {
+                raf.seek(0x0C);
+                if (readInt32LE() != 1) throw new IOException("Expected ProDOS block order");
+                raf.seek(0x14);
+                int blocks = readInt32LE();
+                dataOffset = readInt32LE();
+                length = readInt32LE();
+                if (dataOffset < 64 || dataOffset + length > raf.length()
+                        || length != (long) blocks * ProDOSConstants.BLOCK_SIZE) {
+                    throw new IOException("Invalid 2MG geometry");
+                }
+            } else {
+                dataOffset = 0; // raw ProDOS-order HDV
+            }
+            if (length % 512 != 0 || length < 7 * 512 || length > 65536L * 512)
+                throw new IOException("Invalid ProDOS image size");
+
+            byte[] header = new byte[512];
+            raf.seek(dataOffset + 2L * 512);
+            raf.readFully(header);
+            totalBlocks = ProDOSConstants.readLittleEndianWord(header, ProDOSConstants.VOL_TOTAL_BLOCKS);
+            bitmapStart = ProDOSConstants.readLittleEndianWord(header, ProDOSConstants.VOL_BITMAP_POINTER);
+            int bitmapEnd = bitmapStart + (totalBlocks + 4095) / 4096;
+            if ((header[4] & 0xf0) != 0xf0 || header[0x23] != 39 || header[0x24] != 13
+                    || totalBlocks < 7 || totalBlocks * 512L > length
+                    || bitmapStart < 3 || bitmapEnd > totalBlocks)
+                throw new IOException("Invalid ProDOS volume header");
+            bitmap = new BitSet(totalBlocks);
+            loadBitmap();
+            reserved.set(0, 2);
+            reserved.set(bitmapStart, bitmapEnd);
+            for (int dir = 2; dir != 0; dir = ProDOSConstants.readLittleEndianWord(readBlock(dir), 2)) {
+                if (reserved.get(dir)) throw new IOException("Invalid root directory chain");
+                reserved.set(dir);
+            }
+            reserved.set(0, Math.min(bitmapStart, ProDOSConstants.BITMAP_START_BLOCK));
+            if (reserved.stream().anyMatch(block -> !bitmap.get(block)))
+                throw new IOException("Reserved block marked free");
+        } catch (IOException | RuntimeException ex) {
             raf.close();
-            throw new IOException("Not a valid 2MG disk image");
+            throw ex;
         }
-
-        // Skip to number of blocks field (offset 0x14)
-        raf.seek(0x14);
-        int numBlocks = readInt32LE();  // Number of blocks
-        this.dataOffset = readInt32LE(); // Data offset (0x18)
-        int dataLength = readInt32LE();  // Data length (0x1C)
-
-        // Calculate total blocks
-        this.totalBlocks = dataLength / ProDOSConstants.BLOCK_SIZE;
-
-        // Read bitmap from disk
-        this.bitmap = new BitSet(totalBlocks);
-        this.bitmapModified = false;
-        loadBitmap();
     }
 
     /**
@@ -96,6 +126,9 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
             throw new IOException("Block data must be exactly " + ProDOSConstants.BLOCK_SIZE + " bytes");
         }
 
+        if (undo != null && !undo.containsKey(blockNum)) {
+            undo.put(blockNum, readBlock(blockNum));
+        }
         raf.seek(dataOffset + (blockNum * ProDOSConstants.BLOCK_SIZE));
         raf.write(data);
     }
@@ -177,7 +210,7 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
      * @param blockNum The block number to deallocate
      */
     public void deallocateBlock(int blockNum) {
-        if (blockNum >= 0 && blockNum < totalBlocks) {
+        if (blockNum >= 0 && blockNum < totalBlocks && !reserved.get(blockNum)) {
             boolean wasSet = bitmap.get(blockNum);
             bitmap.clear(blockNum);
             bitmapModified = true;
@@ -229,10 +262,6 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
             return;
         }
 
-        // Read volume directory to get bitmap pointer
-        byte[] volDir = readBlock(ProDOSConstants.VOLUME_DIR_BLOCK);
-        int bitmapPointer = ProDOSConstants.readLittleEndianWord(volDir, ProDOSConstants.VOL_BITMAP_POINTER);
-
         // Calculate number of bitmap blocks needed
         int bitmapBlocks = (totalBlocks + (ProDOSConstants.BLOCK_SIZE * 8) - 1) /
                           (ProDOSConstants.BLOCK_SIZE * 8);
@@ -249,15 +278,14 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
             // Therefore: Must INVERT the bits when writing to disk
             for (int bit = startBit; bit < endBit; bit++) {
                 int byteIndex = (bit - startBit) / 8;
-                int bitIndex = (bit - startBit) % 8;
 
                 // Set bit if block is FREE (invert BitSet convention for disk format)
                 if (!bitmap.get(bit)) {
-                    bitmapBlock[byteIndex] |= (1 << bitIndex);
+                    bitmapBlock[byteIndex] |= ProDOSConstants.bitmapMask(bit);
                 }
             }
 
-            writeBlock(bitmapPointer + blockIndex, bitmapBlock);
+            writeBlock(bitmapStart + blockIndex, bitmapBlock);
         }
 
         bitmapModified = false;
@@ -269,17 +297,13 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
      * @throws IOException if read fails
      */
     private void loadBitmap() throws IOException {
-        // Read volume directory to get bitmap pointer
-        byte[] volDir = readBlock(ProDOSConstants.VOLUME_DIR_BLOCK);
-        int bitmapPointer = ProDOSConstants.readLittleEndianWord(volDir, ProDOSConstants.VOL_BITMAP_POINTER);
-
         // Calculate number of bitmap blocks
         int bitmapBlocks = (totalBlocks + (ProDOSConstants.BLOCK_SIZE * 8) - 1) /
                           (ProDOSConstants.BLOCK_SIZE * 8);
 
         // Read bitmap blocks
         for (int blockIndex = 0; blockIndex < bitmapBlocks; blockIndex++) {
-            byte[] bitmapBlock = readBlock(bitmapPointer + blockIndex);
+            byte[] bitmapBlock = readBlock(bitmapStart + blockIndex);
             int startBit = blockIndex * ProDOSConstants.BLOCK_SIZE * 8;
             int endBit = Math.min(startBit + (ProDOSConstants.BLOCK_SIZE * 8), totalBlocks);
 
@@ -289,9 +313,8 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
             // Therefore: Must INVERT the bits when reading from disk
             for (int bit = startBit; bit < endBit; bit++) {
                 int byteIndex = (bit - startBit) / 8;
-                int bitIndex = (bit - startBit) % 8;
 
-                boolean isFree = (bitmapBlock[byteIndex] & (1 << bitIndex)) != 0;
+                boolean isFree = (bitmapBlock[byteIndex] & ProDOSConstants.bitmapMask(bit)) != 0;
                 bitmap.set(bit, !isFree); // Invert: disk bit SET = FREE, BitSet bit SET = USED
             }
         }
@@ -362,14 +385,44 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
     public void writeFile(String filename, byte[] data, int fileType) throws IOException {
         validateFilename(filename);
 
-        // Check if file already exists
-        DirectoryEntry existingEntry = findFileEntry(filename);
-        if (existingEntry != null) {
-            // Overwrite existing file
-            overwriteFile(existingEntry, data, fileType);
-        } else {
-            // Create new file
-            createNewFile(filename, data, fileType);
+        if (data.length > 0xffffff) throw new IOException("File exceeds 24-bit ProDOS EOF");
+        updateVolume(() -> {
+            DirectoryEntry entry = findFileEntry(filename);
+            if (entry != null) overwriteFile(entry, data, fileType);
+            else createNewFile(filename, data, fileType);
+        });
+    }
+
+    @FunctionalInterface
+    private interface Update {
+        void run() throws IOException;
+    }
+
+    // Include directory, reused data blocks and bitmap in the same rollback.
+    // This protects against operation failures, not power loss.
+    private void updateVolume(Update update) throws IOException {
+        BitSet allocation = (BitSet) bitmap.clone();
+        boolean dirty = bitmapModified;
+        Map<Integer, byte[]> originals = new LinkedHashMap<>();
+        undo = originals;
+        try {
+            update.run();
+            flushBitmap();
+        } catch (IOException | RuntimeException failure) {
+            undo = null;
+            bitmap.clear();
+            bitmap.or(allocation);
+            bitmapModified = dirty;
+            for (var entry : originals.entrySet()) {
+                try {
+                    writeBlock(entry.getKey(), entry.getValue());
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback);
+                }
+            }
+            throw failure;
+        } finally {
+            undo = null;
         }
     }
 
@@ -433,14 +486,11 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
             throw new IOException("File not found: " + filename);
         }
 
-        // Deallocate file blocks
-        deallocateFileBlocks(entry);
-
-        // Mark directory entry as deleted
-        markEntryDeleted(entry);
-
-        // Update file count
-        updateFileCount(-1);
+        updateVolume(() -> {
+            deallocateFileBlocks(entry);
+            markEntryDeleted(entry);
+            updateFileCount(-1);
+        });
     }
 
     /**
@@ -815,7 +865,7 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
                 int subIndexBlock = (masterIndex[subIndexNum] & 0xFF) |
                                    ((masterIndex[256 + subIndexNum] & 0xFF) << 8);
                 if (subIndexBlock == 0) {
-                    break;
+                    continue;
                 }
 
                 // Read sub-index block
@@ -987,6 +1037,7 @@ public class ProDOSDiskWriter implements BlockWriter, Closeable {
         ProDOSConstants.writeLittleEndianWord(dirBlock, offset + ProDOSConstants.ENTRY_AUX_TYPE, auxType);
 
         // Write block back
+        ProDOSConstants.writeLittleEndianWord(dirBlock, offset + ProDOSConstants.ENTRY_HEADER_POINTER, 2);
         writeBlock(entry.blockNum, dirBlock);
     }
 

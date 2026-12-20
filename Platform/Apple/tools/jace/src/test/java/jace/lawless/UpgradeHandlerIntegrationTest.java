@@ -85,7 +85,7 @@ public class UpgradeHandlerIntegrationTest {
             // Write 2MG header (all values in little-endian)
             raf.write(ProDOSConstants.MG2_MAGIC);
             writeInt32LE(raf, 0); // Creator
-            writeInt16LE(raf, 1); // Header size in bytes / 64
+            writeInt16LE(raf, 64); // Header size in bytes
             writeInt16LE(raf, 1); // Version
             writeInt32LE(raf, 1); // Image format (1 = ProDOS order)
             writeInt32LE(raf, 0x80000001); // Flags: bit 31 = volume valid, bit 0 = locked
@@ -128,35 +128,35 @@ public class UpgradeHandlerIntegrationTest {
             }
 
             // Creation date/time (zeros for test)
-            volDir[0x18] = 0;
-            volDir[0x19] = 0;
-            volDir[0x1A] = 0;
-            volDir[0x1B] = 0;
-
-            // Version/Min version
             volDir[0x1C] = 0;
             volDir[0x1D] = 0;
+            volDir[0x1E] = 0;
+            volDir[0x1F] = 0;
+
+            // Version/Min version
+            volDir[0x20] = 0;
+            volDir[0x21] = 0;
 
             // Access
-            volDir[0x1E] = (byte) 0xC3; // Read/write/delete/rename
+            volDir[0x22] = (byte) 0xC3; // Read/write/delete/rename
 
             // Entry length (0x27 = 39 bytes)
-            volDir[0x1F] = 0x27;
+            volDir[0x23] = 0x27;
 
             // Entries per block (0x0D = 13)
-            volDir[0x20] = 0x0D;
+            volDir[0x24] = 0x0D;
 
             // File count (0)
-            volDir[0x21] = 0;
-            volDir[0x22] = 0;
+            volDir[0x25] = 0;
+            volDir[0x26] = 0;
 
             // Bitmap pointer (block 6)
-            volDir[0x23] = 6;
-            volDir[0x24] = 0;
+            volDir[0x27] = 6;
+            volDir[0x28] = 0;
 
             // Total blocks
-            volDir[0x25] = (byte) (totalBlocks & 0xFF);
-            volDir[0x26] = (byte) ((totalBlocks >> 8) & 0xFF);
+            volDir[0x29] = (byte) (totalBlocks & 0xFF);
+            volDir[0x2A] = (byte) ((totalBlocks >> 8) & 0xFF);
 
             raf.write(volDir);
 

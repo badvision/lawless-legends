@@ -69,6 +69,10 @@ public class TreeStrategy implements FileStorageStrategy {
             int subIndexBlock = (masterIndex[subIndexNum] & 0xFF) | ((masterIndex[256 + subIndexNum] & 0xFF) << 8);
 
             // Read sub-index block
+            if (subIndexBlock == 0) {
+                dataBlocksRead += MAX_DATA_BLOCKS_PER_SUB_INDEX;
+                continue;
+            }
             byte[] subIndex = reader.readBlock(subIndexBlock);
 
             // Read data blocks from this sub-index
@@ -77,6 +81,10 @@ public class TreeStrategy implements FileStorageStrategy {
                 int dataBlockNumber = (subIndex[dataIndexInSubIndex] & 0xFF) | ((subIndex[256 + dataIndexInSubIndex] & 0xFF) << 8);
 
                 // Read data block
+                if (dataBlockNumber == 0) {
+                    dataBlocksRead++;
+                    continue;
+                }
                 byte[] dataBlock = reader.readBlock(dataBlockNumber);
 
                 // Calculate how many bytes to copy from this block

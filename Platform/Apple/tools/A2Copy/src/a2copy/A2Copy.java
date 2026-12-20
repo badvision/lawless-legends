@@ -11,7 +11,7 @@
 package a2copy;
 
 import java.io.File;
-import java.io.FileInputStream;
+import java.nio.file.Files;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.HashMap;
@@ -276,12 +276,8 @@ public class A2Copy
       }
       
       // Copy the file data
-      FileInputStream in = new FileInputStream(srcFile);
-      byte[] buf = new byte[(int) srcFile.length()];
-      int nRead = in.read(buf);
-      if (nRead != srcFile.length())
-        throw new IOException(String.format("Error reading file '%s'", srcFile.toString()));
-      ent.setFileData(buf);
+      // Close every input before the next build replaces its staging files.
+      ent.setFileData(Files.readAllBytes(srcFile.toPath()));
       
       // And save the new entry.
       fd.save();

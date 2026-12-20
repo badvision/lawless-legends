@@ -83,6 +83,9 @@ def extract = { name ->
 assert Arrays.equals(extract('same').bytes, data)
 assert Arrays.equals(new File('build/previousDisks/game.2mg').bytes, before)
 assert floppy.length() == 143360
+// Rebuild immediately with the same layout and no intervening cleanup.
+p.buildImages()
+assert Arrays.equals(extract("again").bytes, data)
 p.maps3D.test = [num:1, width:8, height:16]
 assert !p.isValidSaveMarks(extract('changed'))
 p.buildImages()

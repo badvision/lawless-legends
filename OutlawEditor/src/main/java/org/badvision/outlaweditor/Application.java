@@ -82,6 +82,9 @@ public class Application extends javafx.application.Application implements Appli
     @Override
     public void setGameData(GameData newData) {
         gameData = newData;
+        org.badvision.outlaweditor.data.TilesetUtils.invalidate();
+        MapEditor.clearClipboard();
+        org.badvision.outlaweditor.apple.AppleImageEditor.clearClipboard();
     }
 
     @Override

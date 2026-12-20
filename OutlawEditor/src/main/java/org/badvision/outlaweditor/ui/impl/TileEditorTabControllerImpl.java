@@ -101,7 +101,7 @@ public class TileEditorTabControllerImpl extends TileEditorTabController {
         confirm("Delete tile '" + getCurrentTile().getName() + "'.  Are you sure?", () -> {
             Tile del = getCurrentTile();
             setCurrentTile(null);
-            ApplicationState.getInstance().getGameData().getTile().remove(del);
+            TilesetUtils.remove(del);
             mainController.rebuildTileSelectors();
         }, null);
     }

@@ -128,7 +128,7 @@ public class MapEditorTabControllerImpl extends MapEditorTabController {
 
     @Override
     public void onMapClonePressed(ActionEvent event) {
-        // Map clonedMap = (Map) getCurrentMap().clone();
+        completeInflightOperations();
         // Clone map using jaxb to marshal and unmarshal
         Map clonedMap;
         try {

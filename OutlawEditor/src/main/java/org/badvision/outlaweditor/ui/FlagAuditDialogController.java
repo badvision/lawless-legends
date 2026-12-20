@@ -241,10 +241,15 @@ public class FlagAuditDialogController {
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
         confirm.setTitle("Add Missing Flags");
         confirm.setHeaderText("Add " + report.missingFromSheet.size() + " flags to the flags sheet?");
-        confirm.setContentText("This will automatically assign sequential numbers to the missing flags.");
+        confirm.setContentText("This will assign available numbers from 0 to 255 to the missing flags.");
 
         if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
-            auditor.appendMissingFlagsToSheet(report);
+            try {
+                auditor.appendMissingFlagsToSheet(report);
+            } catch (IllegalStateException ex) {
+                showAlert(Alert.AlertType.ERROR, "Cannot add flags", ex.getMessage());
+                return;
+            }
             showAlert(Alert.AlertType.INFORMATION, "Flags Added",
                 report.missingFromSheet.size() + " flags have been added to the flags sheet.\n\n" +
                 "Remember to save your changes!");

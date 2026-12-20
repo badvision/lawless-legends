@@ -11,6 +11,9 @@ package org.badvision.outlaweditor.ui;
 
 import java.beans.IntrospectionException;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,7 +30,6 @@ import org.badvision.outlaweditor.SheetEditor;
 import org.badvision.outlaweditor.api.ApplicationState;
 import org.badvision.outlaweditor.apple.ImageDitherEngine;
 import org.badvision.outlaweditor.data.DataUtilities;
-import org.badvision.outlaweditor.data.TilesetUtils;
 import org.badvision.outlaweditor.data.xml.GameData;
 import org.badvision.outlaweditor.data.xml.Global;
 import org.badvision.outlaweditor.data.xml.Scope;
@@ -119,14 +121,10 @@ public class UIAction {
                 if (f == null) {
                     return;
                 }
-                currentSaveFile = f;
-
-                // Increase XML element depth limit to 200 for deeply nested blocks
-                System.setProperty("jdk.xml.maxElementDepth", "200");
-                GameData newData = JAXB.unmarshal(currentSaveFile, GameData.class);
+                GameData newData = readGame(f);
                 ApplicationUIController.getController().clearData();
-                TilesetUtils.clear();
                 ApplicationState.getInstance().setGameData(newData);
+                currentSaveFile = f;
                 DataUtilities.ensureGlobalExists();
                 DataUtilities.cleanupAllScriptNames();
                 ApplicationUIController.getController().updateSelectors();
@@ -136,22 +134,44 @@ public class UIAction {
                 quit();
                 break;
             case Save_as:
-                f = FileUtils.getFile(currentSaveFile, "Save game data", Boolean.TRUE, FileUtils.Extension.XML, FileUtils.Extension.ALL);
-                if (f == null) {
-                    return;
-                }
-                currentSaveFile = f;
             case Save:
-                if (currentSaveFile == null) {
-                    currentSaveFile = FileUtils.getFile(currentSaveFile, "Save game data", Boolean.TRUE, FileUtils.Extension.XML, FileUtils.Extension.ALL);
+                f = currentSaveFile;
+                if (action == MAIN_ACTIONS.Save_as || f == null) {
+                    f = FileUtils.getFile(currentSaveFile, "Save game data", Boolean.TRUE, FileUtils.Extension.XML, FileUtils.Extension.ALL);
                 }
-                if (currentSaveFile != null) {
-                    currentSaveFile.delete();
-                    JAXB.marshal(ApplicationState.getInstance().getGameData(), currentSaveFile);
-                }
+                if (f == null) return;
+                ApplicationUIController.getController().completeInflightOperations();
+                saveGame(f.toPath(), ApplicationState.getInstance().getGameData());
+                currentSaveFile = f;
                 break;
             default:
                 break;
+        }
+    }
+
+    static GameData readGame(File file) throws IOException {
+        System.setProperty("jdk.xml.maxElementDepth", "200");
+        try {
+            Object document = JAXBContext.newInstance(GameData.class).createUnmarshaller().unmarshal(file);
+            if (document instanceof GameData game) return game;
+            throw new IOException("Expected a gameData document in " + file);
+        } catch (jakarta.xml.bind.JAXBException ex) {
+            throw new IOException("Could not read game data from " + file, ex);
+        }
+    }
+
+    static void saveGame(Path destination, GameData game) throws IOException {
+        Path staged = Files.createTempFile(destination.toAbsolutePath().getParent(), ".outlaw-", ".xml");
+        try {
+            try (var output = Files.newOutputStream(staged)) {
+                JAXB.marshal(game, output);
+            }
+            readGame(staged.toFile());
+            Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (jakarta.xml.bind.DataBindingException ex) {
+            throw new IOException("Could not save game data to " + destination, ex);
+        } finally {
+            Files.deleteIfExists(staged);
         }
     }
 

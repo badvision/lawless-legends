@@ -262,31 +262,34 @@ public class FlagAuditor {
     public void appendMissingFlagsToSheet(AuditReport report) {
         if (report.missingFromSheet.isEmpty()) return;
 
-        // Find or create the flags sheet
+        int count = report.missingFromSheet.size();
+        if (count > 256) throw new IllegalStateException("Only 256 game flags are available.");
         Sheet flagsSheet = findOrCreateFlagsSheet();
-
-        // Find the highest existing flag number
-        int maxNumber = 0;
+        java.util.BitSet used = new java.util.BitSet(256);
+        if (flagsSheet.getRows() == null) flagsSheet.setRows(new Rows());
         for (Rows.Row row : flagsSheet.getRows().getRow()) {
-            String numberStr = getAttributeValue(row, "number");
-            if (numberStr != null && !numberStr.isEmpty()) {
-                try {
-                    int num = Integer.parseInt(numberStr);
-                    maxNumber = Math.max(maxNumber, num);
-                } catch (NumberFormatException e) {
-                    // Ignore invalid numbers
-                }
+            String number = getAttributeValue(row, "number");
+            try {
+                int value = Integer.parseInt(number == null ? "" : number.trim());
+                if (value < 0 || value > 255 || used.get(value))
+                    throw new IllegalStateException("Invalid or duplicate flag number: " + number);
+                used.set(value);
+            } catch (NumberFormatException ex) {
+                throw new IllegalStateException("Invalid flag number: " + number, ex);
             }
         }
-
-        // Add missing flags
+        if (count > 256 - used.cardinality()) {
+            throw new IllegalStateException("Need " + count + " free flags, but only "
+                    + (256 - used.cardinality()) + " remain.");
+        }
         for (String flagName : report.missingFromSheet) {
-            maxNumber++;
+            int number = used.nextClearBit(0);
+            used.set(number);
             Rows.Row newRow = new Rows.Row();
 
             // Set attributes using the dynamic attributes map
             newRow.getOtherAttributes().put(new javax.xml.namespace.QName("name"), flagName);
-            newRow.getOtherAttributes().put(new javax.xml.namespace.QName("number"), String.valueOf(maxNumber));
+            newRow.getOtherAttributes().put(new javax.xml.namespace.QName("number"), String.valueOf(number));
 
             flagsSheet.getRows().getRow().add(newRow);
         }

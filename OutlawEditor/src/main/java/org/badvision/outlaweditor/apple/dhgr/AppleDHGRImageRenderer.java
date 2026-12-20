@@ -33,23 +33,17 @@ public class AppleDHGRImageRenderer extends AppleImageRenderer {
         byte[] buffer = createImageBuffer(width, height);
         int pos = 0;
         int numRows = height / 16;
-        int numCols = width / 4;
+        int stride = Platform.AppleII_DHGR.dataWidth;
+        int numCols = width / stride;
         for (int y = 0; y < numRows; y++) {
             for (int yy = 0; yy < 16; yy++) {
                 for (int x = 0; x < numCols; x++) {
                     Tile t = map.get(x + startX, y + startY);
-                    if (t == null) {
-                        buffer[pos++] = 0;
-                        buffer[pos++] = 0;
-                        buffer[pos++] = 0;
-                        buffer[pos++] = 0;
-                    } else {
+                    if (t != null) {
                         byte[] tileData = TileUtils.getPlatformData(t, Platform.AppleII_DHGR);
-                        buffer[pos++] = tileData[yy * 2];
-                        buffer[pos++] = tileData[yy * 2 + 1];
-                        buffer[pos++] = tileData[yy * 2 + 2];
-                        buffer[pos++] = tileData[yy * 2 + 3];
+                        System.arraycopy(tileData, yy * stride, buffer, pos, stride);
                     }
+                    pos += stride;
                 }
             }
         }

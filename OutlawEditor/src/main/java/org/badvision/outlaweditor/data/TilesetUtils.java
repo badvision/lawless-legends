@@ -28,22 +28,30 @@ public class TilesetUtils implements Serializable {
 
     public static boolean add(Tile e) {
         boolean output = ApplicationState.getInstance().getGameData().getTile().add(e);
+        invalidate();
         DataProducer.notifyObservers(TilesetUtils.class);
         return output;
     }
 
     public static void clear() {
         ApplicationState.getInstance().getGameData().getTile().clear();
+        invalidate();
         DataProducer.notifyObservers(TilesetUtils.class);
     }
 
     public static void remove(Tile t) {
         ApplicationState.getInstance().getGameData().getTile().remove(t);
+        invalidate();
         DataProducer.notifyObservers(TilesetUtils.class);
     }
     // The tileset should have been a map in retrospect but now it has to
     // stay this way to preserve compatibility with existing files.
     static Map<String, Tile> lookup;
+
+    public static void invalidate() {
+        lookup = null;
+        TileUtils.clear();
+    }
 
     public static Tile getTileById(String tileId) {
         if (lookup == null || (lookup.get(tileId) == null && !lookup.containsKey(tileId))) {

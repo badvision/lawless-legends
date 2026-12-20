@@ -366,7 +366,7 @@ def readDiskMarks()#1
   callProRWTS(RWTS_READ | RWTS_RDWRPART, NULL, LOAD_SAVE_BUF, 2)
   size = *LOAD_SAVE_BUF
 
-  if LOAD_SAVE_BUF+size >= $6000; fatal("mrkSiz"); fin
+  if size < 1 or size > $13FE; fatal("mrkSiz"); fin
 
   // Now that we have the length, read the rest of the mark data
   callProRWTS(RWTS_READ | RWTS_RDWRPART, NULL, LOAD_SAVE_BUF+2, size)
@@ -393,8 +393,9 @@ def checkMarks()#0
     if sp > limit; err = 'B'; break; fin
     mapNum = ^sp
     if !mapNum; break; fin
+    if sp == limit; err = 'B'; break; fin
     fieldLen = ^(sp+1)
-    if fieldLen <> ^($200 + mapNum); err = 'C'; break; fin
+    if fieldLen < 3 or fieldLen <> ^($200 + mapNum); err = 'C'; break; fin
     sp = sp + fieldLen
   loop
   if !err and sp <> limit; err = 'D'; fin
@@ -562,13 +563,8 @@ def clearDiskMarks()#0
   word size
 
   // First, read in the marks.
-  size = readDiskMarks()
-  if callProRWTS(RWTS_SEEK | RWTS_OPENDIR, @S_GAME1_FILENAME, NULL, HEAP_SIZE) <> 0
-    fatal("read marks")
-  fin
-  callProRWTS(RWTS_READ | RWTS_RDWRPART, NULL, LOAD_SAVE_BUF, 2)
-  size = *LOAD_SAVE_BUF
-  callProRWTS(RWTS_READ | RWTS_RDWRPART, NULL, LOAD_SAVE_BUF+2, size)
+  size = readDiskMarks() + 2 // include length before rounding to blocks
+  checkMarks
 
   // Clear the fiddly bits
   clearMarkBits(LOAD_SAVE_BUF+2)
@@ -584,7 +580,7 @@ def clearDiskMarks()#0
   if size & $100
     size = size + $100
   fin
-  callProRWTS(RWTS_WRITE | RWTS_RDWRPART, NULL, LOAD_SAVE_BUF, size+2)
+  callProRWTS(RWTS_WRITE | RWTS_RDWRPART, NULL, LOAD_SAVE_BUF, size)
 
   //AUTOMAP_CHECK// _checkAutomap
 end

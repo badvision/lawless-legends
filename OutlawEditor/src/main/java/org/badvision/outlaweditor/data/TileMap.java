@@ -245,7 +245,19 @@ public class TileMap extends ArrayList<ArrayList<Tile>> implements Serializable 
         backingMap.getScripts().getScript().remove(script);
     }
     
+    public Tile[][] snapshot(int x1, int y1, int x2, int y2) {
+        int cols = Math.min(x2, backingMap.getWidth() - 1) - x1 + 1;
+        int rows = Math.min(y2, backingMap.getHeight() - 1) - y1 + 1;
+        if (x1 < 0 || y1 < 0 || cols <= 0 || rows <= 0) return new Tile[0][0];
+        Tile[][] tiles = new Tile[rows][cols];
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) tiles[y][x] = get(x + x1, y + y1);
+        }
+        return tiles;
+    }
+
     public void shift(int xAmt, int yAmt) {
+        if (backingMapStale) updateBackingMap();
         Scripts scripts = backingMap.getScripts();
         if (scripts != null) {
             List<Script> allScripts = new ArrayList<>(scripts.getScript());

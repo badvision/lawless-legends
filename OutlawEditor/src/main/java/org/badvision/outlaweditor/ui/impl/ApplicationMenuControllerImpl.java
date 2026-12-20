@@ -118,6 +118,7 @@ public class ApplicationMenuControllerImpl extends ApplicationMenuController {
             mainController.rebuildTileSelectors();
         } catch (IOException ex) {
             Logger.getLogger(ApplicationUIControllerImpl.class.getName()).log(Level.SEVERE, null, ex);
+            UIAction.alert(ex.getMessage());
         }
     }
 
@@ -128,12 +129,11 @@ public class ApplicationMenuControllerImpl extends ApplicationMenuController {
 
     @Override
     public void onFileSave(ActionEvent event) {
-        ApplicationUIController mainController = ApplicationUIController.getController();
-        mainController.completeInflightOperations();
         try {
             UIAction.actionPerformed(UIAction.MAIN_ACTIONS.Save);
         } catch (IOException ex) {
             Logger.getLogger(ApplicationUIControllerImpl.class.getName()).log(Level.SEVERE, null, ex);
+            UIAction.alert(ex.getMessage());
         }
     }
 
@@ -143,6 +143,7 @@ public class ApplicationMenuControllerImpl extends ApplicationMenuController {
             UIAction.actionPerformed(UIAction.MAIN_ACTIONS.Save_as);
         } catch (IOException ex) {
             Logger.getLogger(ApplicationUIControllerImpl.class.getName()).log(Level.SEVERE, null, ex);
+            UIAction.alert(ex.getMessage());
         }
     }
 

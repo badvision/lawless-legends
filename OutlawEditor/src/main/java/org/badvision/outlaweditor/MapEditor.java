@@ -103,6 +103,7 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
 
     @Override
     public void setDrawMode(DrawMode drawMode) {
+        filling = false;
         this.drawMode = drawMode;
         switch (drawMode) {
             case TileEraser:
@@ -541,6 +542,13 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
         Clipboard.getSystemClipboard().setContent(clip);
     }
 
+    private record MapCopy(String key, Tile[][] tiles) {}
+    private static MapCopy copiedTiles;
+
+    static void clearClipboard() {
+        copiedTiles = null;
+    }
+
     @Override
     public void copy() {
         byte[] data = getCurrentPlatform().imageRenderer.renderPreview(currentMap, posX, posY, getCurrentPlatform().maxImageWidth, getCurrentPlatform().maxImageHeight);
@@ -548,7 +556,9 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
         java.util.Map<DataFormat, Object> clip = new HashMap<>();
         clip.put(DataFormat.IMAGE, img);
         if (drawMode != DrawMode.Select || startX >= 0) {
-            clip.put(DataFormat.PLAIN_TEXT, "selection/map/" + ApplicationState.getInstance().getGameData().getMap().indexOf(getEntity()) + "/" + getSelectionInfo());
+            String key = "selection/map/" + ApplicationState.getInstance().getGameData().getMap().indexOf(getEntity()) + "/" + getSelectionInfo();
+            copiedTiles = new MapCopy(key, currentMap.snapshot(startX, startY, endX, endY));
+            clip.put(DataFormat.PLAIN_TEXT, key);
         }
         Clipboard.getSystemClipboard().setContent(clip);
         clearSelection();
@@ -580,25 +590,15 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
                     Logger.getLogger(MapEditor.class.getName()).log(Level.SEVERE, null, ex);
                 }
             } else {
-                if (selection.containsKey("map")) {
-                    trackState();
-                    Map sourceMap = ApplicationState.getInstance().getGameData().getMap().get(selection.get("map"));
-                    TileMap source = getCurrentMap();
-                    if (!sourceMap.equals(getCurrentMap().getBackingMap())) {
-                        source = new TileMap(sourceMap);
-                    } else {
-                        source.updateBackingMap();
-                    }
-                    int height = selection.get("y2") - selection.get("y1");
-                    int width = selection.get("x2") - selection.get("x1");
-                    int x1 = selection.get("x1");
-                    int y1 = selection.get("y1");
-                    for (int y = 0; y < height; y++) {
-                        for (int x = 0; x < width; x++) {
-                            plot(x + lastX, y + lastY, source.get(x + x1, y + y1));
-                        }
+                if (copiedTiles == null || !copiedTiles.key().equals(clipboardInfo)) return;
+                Tile[][] tiles = copiedTiles.tiles();
+                trackState();
+                for (int y = 0; y < tiles.length; y++) {
+                    for (int x = 0; x < tiles[y].length; x++) {
+                        plot(x + lastX, y + lastY, tiles[y][x]);
                     }
                 }
+                redraw();
             }
         }
     }
@@ -701,7 +701,8 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
         return cursorInfo;
     }
 
-    public static Rectangle selectRect = null;
+    private Rectangle selectRect;
+    private boolean filling;
     public double selectScreenStartX = 0;
     public double selectScreenStartY = 0;
 
@@ -769,7 +770,7 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
         int y = (int) (t.getY() / tileHeight) + posY;
         updateCursorAssistant(t);
         cursorInfo.set("X=" + x + " Y=" + y);
-        if (!t.isPrimaryButtonDown() && t.getEventType() != MouseEvent.MOUSE_RELEASED && drawMode != DrawMode.FilledRect) {
+        if (!t.isPrimaryButtonDown() && t.getEventType() != MouseEvent.MOUSE_RELEASED) {
             return;
         }
         if (getCurrentTile() == null && drawMode.requiresCurrentTile()) {
@@ -816,11 +817,18 @@ public class MapEditor extends Editor<Map, MapEditor.DrawMode> implements EventH
                 drawBrush(x, y, 5, getCurrentTile());
                 break;
             case FilledRect:
+                if (t.getEventType() == MouseEvent.MOUSE_PRESSED) {
+                    clearSelection();
+                    filling = true;
+                }
+                if (!filling) return;
                 updateSelection(t.getX(), t.getY());
                 if (t.getEventType().equals(MouseEvent.MOUSE_RELEASED)) {
                     trackState();
+                    filling = false;
                     fillSelection();
                 }
+                break;
             case ScriptPencil:
                 if (canSkip) {
                     return;

@@ -446,7 +446,12 @@ public class AppleImageEditor extends ImageEditor implements EventHandler<MouseE
         Clipboard.getSystemClipboard().setContent(clip);
     }
     
-    byte[] copyBuffer = null;
+    private record ImageCopy(String key, Platform platform, int width, int height, byte[] data) {}
+    private static ImageCopy copiedImage;
+
+    public static void clearClipboard() {
+        copiedImage = null;
+    }
 
     @Override
     public void copy() {
@@ -454,7 +459,8 @@ public class AppleImageEditor extends ImageEditor implements EventHandler<MouseE
         clip.put(DataFormat.IMAGE, currentImage);
         clip.put(DataFormat.PLAIN_TEXT, "selection/image/" + ApplicationState.getInstance().getGameData().getImage().indexOf(getEntity()) + "/" + getSelectionInfo());
         Clipboard.getSystemClipboard().setContent(clip);
-        copyBuffer = Arrays.copyOf(getImageData(), getImageData().length);
+        copiedImage = new ImageCopy((String) clip.get(DataFormat.PLAIN_TEXT), getPlatform(),
+                getWidth(), getHeight(), getImageData().clone());
     }
 
     @Override
@@ -488,68 +494,46 @@ public class AppleImageEditor extends ImageEditor implements EventHandler<MouseE
             redraw();
             return true;
         } else if (selection.containsKey("image")) {
-            Image sourceImage = ApplicationState.getInstance().getGameData().getImage().get(selection.get("image"));
-            byte[] sourceData;
-            if (sourceImage.equals(getEntity())) {
-                sourceData = copyBuffer;
-            } else {
-                PlatformData platformData = sourceImage.getDisplayData().stream().filter(d -> d.getPlatform().equals(getPlatform().name())).findFirst().orElse(null);
-                if (platformData == null) {
-                    throw new NullPointerException("Unable to paste from source image, no matching platform data.");
-                }
-                sourceData = platformData.getValue();
-            }
-
-            if (selection.containsKey("all")) {
-                setData(Arrays.copyOf(sourceData, sourceData.length));
-                redraw();
-                return true;
-            } else {
-                int xStart = selection.get("x1");
-                int yStart = selection.get("y1");
-                int xEnd = selection.get("x2");
-                int yEnd = selection.get("y2");
-                byte[] targetData = getImageData();
-                int pasteX = lastActionX;
-                int pasteY = lastActionY;
-                // fix odd/even: Try to nudge left or right where it might work best.
-                if ((xStart % 2) != pasteX % 2) {
-                    if (pasteX == 0 || pasteX % 7 > 3 || (pasteX + (xEnd - xStart) / 7) < getWidth()) {
-                        pasteX++;
-                    } else {
-                        pasteX--;
-                    }
-                }
-                System.out.println("Paste to " + pasteX + "," + pasteY);
-                for (int sourceY = yStart, targetY = pasteY; sourceY <= yEnd; sourceY++, targetY++) {
-                    if (targetY < 0 || targetY >= getHeight()) {
-                        continue;
-                    }
-                    int sourceRow = sourceY * getWidth();
-                    int targetRow = targetY * getWidth();
-                    for (int sourceX = xStart, targetX = pasteX; sourceX <= xEnd; sourceX++, targetX++) {
-                        if (targetX < 0 || targetX / 7 >= getWidth()) {
-                            continue;
-                        }
-                        int targetLoc = targetRow + targetX / 7;
-                        byte sourceByte = sourceData[sourceRow + sourceX / 7];
-                        byte targetByte = targetData[targetLoc];
-                        int targetBit = targetX % 7;
-                        int sourceBit = sourceX % 7;
-                        // Remove hi-bit and image bit
-                        targetByte &= 0x07f ^ (1 << targetBit);
-                        // Copy hi-bit
-                        targetByte |= sourceByte & 0x080;
-                        // Copy x bit
-                        targetByte |= ((sourceByte >> sourceBit) & 1) << targetBit;
-                        targetData[targetLoc] = targetByte;
-                    }
-                }
-                setDataAndRedraw(targetData);
-                return true;
-            }
+            ImageCopy source = copiedImage;
+            if (source == null || source.platform() != getPlatform() || !source.key().equals(contentPath))
+                return false;
+            byte[] target = getImageData().clone();
+            if (!pastePixels(source.data(), source.width(), source.height(),
+                    target, getWidth(), getHeight(), selection, lastActionX, lastActionY)) return false;
+            setDataAndRedraw(target);
+            return true;
         }
         return false;
+    }
+
+    static boolean pastePixels(byte[] source, int sw, int sh, byte[] target, int tw, int th,
+                               Map<String, Integer> area, int dx, int dy) {
+        if (sw <= 0 || sh <= 0 || tw <= 0 || th <= 0 ||
+                source.length != (long) sw * sh || target.length != (long) tw * th) return false;
+        if (area.containsKey("all")) {
+            for (int y = 0; y < Math.min(sh, th); y++)
+                System.arraycopy(source, y * sw, target, y * tw, Math.min(sw, tw));
+            return true;
+        }
+        int x1 = area.getOrDefault("x1", -1), y1 = area.getOrDefault("y1", -1);
+        int x2 = area.getOrDefault("x2", -1), y2 = area.getOrDefault("y2", -1);
+        if (x1 < 0 || y1 < 0 || x2 < x1 || y2 < y1 || x2 / 7 >= sw || y2 >= sh) return false;
+        // Keep the Apple II color phase when aligning to the destination.
+        if (((x1 ^ dx) & 1) != 0) dx += dx + (x2 - x1) + 1 < tw * 7 ? 1 : -1;
+        for (int y = y1; y <= y2; y++) {
+            int ty = dy + y - y1;
+            if (ty < 0 || ty >= th) continue;
+            for (int x = x1; x <= x2; x++) {
+                int tx = dx + x - x1;
+                if (tx < 0 || tx / 7 >= tw) continue;
+                int value = source[y * sw + x / 7] & 255;
+                int pos = ty * tw + tx / 7;
+                int bit = (value >> (x % 7)) & 1;
+                target[pos] = (byte) ((target[pos] & 127 & ~(1 << (tx % 7)))
+                        | (value & 128) | (bit << (tx % 7)));
+            }
+        }
+        return true;
     }
 
     @Override

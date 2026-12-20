@@ -225,7 +225,7 @@ public class ProDOSDiskFactoryTest {
         try (RandomAccessFile raf = new RandomAccessFile(testDiskFile, "r")) {
             raf.seek(0x08);
             int headerSize = readInt16LE(raf);
-            assertEquals(1, headerSize); // 1 * 64 = 64 bytes
+            assertEquals(64, headerSize);
         }
     }
 
@@ -307,14 +307,14 @@ public class ProDOSDiskFactoryTest {
             for (int i = 0; i < 7; i++) {
                 int byteIndex = i / 8;
                 int bitIndex = i % 8;
-                boolean isFree = (bitmap[byteIndex] & (1 << bitIndex)) != 0;
+                boolean isFree = (bitmap[byteIndex] & (0x80 >>> bitIndex)) != 0;
                 assertFalse("Block " + i + " should be marked as USED (bit clear)", isFree);
             }
 
             // Check that block 7 is marked as free
             int byteIndex = 7 / 8;
             int bitIndex = 7 % 8;
-            boolean isFree = (bitmap[byteIndex] & (1 << bitIndex)) != 0;
+            boolean isFree = (bitmap[byteIndex] & (0x80 >>> bitIndex)) != 0;
             assertTrue("Block 7 should be marked as FREE (bit set)", isFree);
         }
     }
@@ -383,7 +383,7 @@ public class ProDOSDiskFactoryTest {
         for (int i = 0; i < expectedUsedBlocks; i++) {
             int byteIndex = i / 8;
             int bitIndex = i % 8;
-            boolean isFree = (bitmap[byteIndex] & (1 << bitIndex)) != 0;
+            boolean isFree = (bitmap[byteIndex] & (0x80 >>> bitIndex)) != 0;
             assertFalse("Block " + i + " should be marked as USED (bit clear)", isFree);
         }
 

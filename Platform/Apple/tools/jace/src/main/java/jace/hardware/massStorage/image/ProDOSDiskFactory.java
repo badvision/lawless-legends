@@ -59,8 +59,8 @@ public class ProDOSDiskFactory {
      * @throws IOException if creation fails or parameters are invalid
      */
     public static ProDOSDiskImage createDisk(File diskFile, int blocks, String volumeName) throws IOException {
-        if (blocks < 1 || blocks > ProDOSConstants.MAX_BLOCKS) {
-            throw new IOException("Block count must be between 1 and " + ProDOSConstants.MAX_BLOCKS + ": " + blocks);
+        if (blocks < 7 || blocks > ProDOSConstants.MAX_BLOCKS) {
+            throw new IOException("Block count must be between 7 and " + ProDOSConstants.MAX_BLOCKS + ": " + blocks);
         }
         validateVolumeName(volumeName);
         createDiskImage(diskFile, blocks, volumeName);
@@ -119,8 +119,9 @@ public class ProDOSDiskFactory {
             writeBitmap(raf, totalBlocks);
 
             // Fill rest of disk with zeros
-            while (raf.length() < diskSize) {
-                raf.write(0);
+            byte[] zeros = new byte[65536];
+            for (long remaining = diskSize - raf.getFilePointer(); remaining > 0; remaining -= zeros.length) {
+                raf.write(zeros, 0, (int) Math.min(remaining, zeros.length));
             }
 
             // Ensure all data is written to disk
@@ -138,8 +139,7 @@ public class ProDOSDiskFactory {
         // Creator (offset 0x04) - 4 bytes
         writeInt32LE(raf, 0x4A414345); // "JACE" in ASCII
 
-        // Header size in 64-byte units (offset 0x08) - 2 bytes
-        writeInt16LE(raf, 1); // 1 * 64 = 64 bytes
+        writeInt16LE(raf, ProDOSConstants.MG2_HEADER_SIZE);
 
         // Version (offset 0x0A) - 2 bytes
         writeInt16LE(raf, 1);
@@ -237,31 +237,12 @@ public class ProDOSDiskFactory {
         int bitmapBlocks = (totalBlocks + (ProDOSConstants.BLOCK_SIZE * 8) - 1) /
                           (ProDOSConstants.BLOCK_SIZE * 8);
 
-        // Write first bitmap block with boot blocks, volume dir, and bitmap marked as used
-        byte[] bitmap = new byte[ProDOSConstants.BLOCK_SIZE];
-
-        // Mark blocks 0-6 as used (boot blocks 0-1, volume dir 2-5, bitmap starts at 6)
-        // ProDOS bitmap: bit SET = FREE, bit CLEAR = USED (allocated)
-        // Initialize all bits to 1 (all free), then clear bits for used blocks
-        java.util.Arrays.fill(bitmap, (byte) 0xFF);
-
-        // We need to mark the first 7 blocks as used, plus any additional bitmap blocks
-        int blocksToMark = 7 + (bitmapBlocks - 1); // Block 6 is first bitmap block, so -1
-
-        for (int i = 0; i < blocksToMark && i < totalBlocks; i++) {
-            int byteIndex = i / 8;
-            int bitIndex = i % 8;
-            bitmap[byteIndex] &= ~(1 << bitIndex);  // Clear bit = mark as USED
+        byte[] bitmap = new byte[bitmapBlocks * ProDOSConstants.BLOCK_SIZE];
+        int firstFree = ProDOSConstants.BITMAP_START_BLOCK + bitmapBlocks;
+        for (int block = firstFree; block < totalBlocks; block++) {
+            bitmap[block / 8] |= ProDOSConstants.bitmapMask(block);
         }
-
         raf.write(bitmap);
-
-        // Write remaining bitmap blocks (all 0xFF = all free)
-        byte[] freeBitmap = new byte[ProDOSConstants.BLOCK_SIZE];
-        java.util.Arrays.fill(freeBitmap, (byte) 0xFF);
-        for (int i = 1; i < bitmapBlocks; i++) {
-            raf.write(freeBitmap);
-        }
     }
 
     /**

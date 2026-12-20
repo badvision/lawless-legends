@@ -26,6 +26,11 @@ public class ProDOSConstants {
     public static final int BLOCK_SIZE = 512;
     public static final int VOLUME_DIR_BLOCK = 2;
     public static final int BITMAP_START_BLOCK = 6;
+
+    /** ProDOS stores the lowest numbered block in the most significant bit. */
+    public static int bitmapMask(int block) {
+        return 0x80 >>> (block & 7);
+    }
     public static final int MAX_BLOCKS = 65535;
 
     // 2MG format
@@ -75,16 +80,16 @@ public class ProDOSConstants {
     public static final int VOL_NEXT_BLOCK = 0x02;  // Next volume dir block
     public static final int VOL_STORAGE_TYPE_NAME_LENGTH = 0x04;
     public static final int VOL_VOLUME_NAME = 0x05;
-    public static final int VOL_CREATION_DATE = 0x18;
-    public static final int VOL_CREATION_TIME = 0x1A;
-    public static final int VOL_VERSION = 0x1C;
-    public static final int VOL_MIN_VERSION = 0x1D;
-    public static final int VOL_ACCESS = 0x1E;
-    public static final int VOL_ENTRY_LENGTH = 0x1F;
-    public static final int VOL_ENTRIES_PER_BLOCK = 0x20;
-    public static final int VOL_FILE_COUNT = 0x21;    // 2 bytes
-    public static final int VOL_BITMAP_POINTER = 0x23; // 2 bytes
-    public static final int VOL_TOTAL_BLOCKS = 0x25;  // 2 bytes
+    public static final int VOL_CREATION_DATE = 0x1C;
+    public static final int VOL_CREATION_TIME = 0x1E;
+    public static final int VOL_VERSION = 0x20;
+    public static final int VOL_MIN_VERSION = 0x21;
+    public static final int VOL_ACCESS = 0x22;
+    public static final int VOL_ENTRY_LENGTH = 0x23;
+    public static final int VOL_ENTRIES_PER_BLOCK = 0x24;
+    public static final int VOL_FILE_COUNT = 0x25;    // 2 bytes
+    public static final int VOL_BITMAP_POINTER = 0x27; // 2 bytes
+    public static final int VOL_TOTAL_BLOCKS = 0x29;  // 2 bytes
 
     // Access bits
     public static final int ACCESS_DESTROY = 0x80;

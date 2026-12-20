@@ -19,8 +19,6 @@ package jace.hardware.massStorage;
 import java.io.File;
 import java.io.IOException;
 import java.util.Optional;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import jace.hardware.massStorage.image.ProDOSDiskImage;
 import jace.library.MediaConsumer;
@@ -61,10 +59,11 @@ public class MassStorageDrive implements MediaConsumer {
      */
     @Override
     public void insertMedia(MediaEntry e, MediaFile f) throws IOException {
+        IDisk candidate = f.path.isDirectory() ? new ProdosVirtualDisk(f.path) : new ProDOSDiskImage(f.path);
         eject();
         currentEntry = e;
         currentFile = f;
-        disk= readDisk(currentFile.path);
+        disk = candidate;
         if (postInsertAction != null) {
             postInsertAction.run();
         }
@@ -115,27 +114,7 @@ public class MassStorageDrive implements MediaConsumer {
         }
     }
     
-     private IDisk readDisk(File f) {
-        if (f.isFile()) {
-            try {
-                return new ProDOSDiskImage(f);
-            } catch (IOException ex) {
-                Logger.getLogger(CardMassStorage.class.getName()).log(Level.SEVERE,
-                    "Unable to open disk image", ex);
-                return null;
-            }
-        } else if (f.isDirectory()) {
-            try {
-                return new ProdosVirtualDisk(f);
-            } catch (IOException ex) {
-                System.out.println("Unable to open virtual disk: " + ex.getMessage());
-                Logger.getLogger(CardMassStorage.class.getName()).log(Level.SEVERE, null, ex);
-            }
-        }
-        return null;
-    }    
-
-   public IDisk getCurrentDisk() {
+    public IDisk getCurrentDisk() {
         return disk;
     }
 }

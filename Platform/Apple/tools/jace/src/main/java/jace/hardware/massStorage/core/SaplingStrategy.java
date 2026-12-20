@@ -62,6 +62,7 @@ public class SaplingStrategy implements FileStorageStrategy {
             int blockNumber = (indexBlock[i] & 0xFF) | ((indexBlock[256 + i] & 0xFF) << 8);
 
             // Read data block
+            if (blockNumber == 0) continue; // sparse block
             byte[] dataBlock = reader.readBlock(blockNumber);
 
             // Calculate how many bytes to copy from this block

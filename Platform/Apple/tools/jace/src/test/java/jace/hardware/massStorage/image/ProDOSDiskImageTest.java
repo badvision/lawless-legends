@@ -101,7 +101,7 @@ public class ProDOSDiskImageTest {
             // Write 2MG header (all values in little-endian)
             raf.write(ProDOSConstants.MG2_MAGIC);
             writeInt32LE(raf, 0); // Creator (offset 0x04)
-            writeInt16LE(raf, 1); // Header size in bytes / 64 (offset 0x08)
+            writeInt16LE(raf, 64); // Header size in bytes (offset 0x08)
             writeInt16LE(raf, 1); // Version (offset 0x0A)
             writeInt32LE(raf, 1); // Image format (1 = ProDOS) (offset 0x0C)
             writeInt32LE(raf, 0x01); // Flags (offset 0x10)
@@ -146,52 +146,46 @@ public class ProDOSDiskImageTest {
             }
 
             // Creation date/time (just use zeros for test)
-            volDir[0x18] = 0;
-            volDir[0x19] = 0;
-            volDir[0x1A] = 0;
-            volDir[0x1B] = 0;
-
-            // Version/Min version
             volDir[0x1C] = 0;
             volDir[0x1D] = 0;
+            volDir[0x1E] = 0;
+            volDir[0x1F] = 0;
+
+            // Version/Min version
+            volDir[0x20] = 0;
+            volDir[0x21] = 0;
 
             // Access
-            volDir[0x1E] = (byte) 0xC3; // Read/write/delete/rename
+            volDir[0x22] = (byte) 0xC3; // Read/write/delete/rename
 
             // Entry length (0x27 = 39 bytes)
-            volDir[0x1F] = 0x27;
+            volDir[0x23] = 0x27;
 
             // Entries per block (0x0D = 13)
-            volDir[0x20] = 0x0D;
+            volDir[0x24] = 0x0D;
 
             // File count (0)
-            volDir[0x21] = 0;
-            volDir[0x22] = 0;
+            volDir[0x25] = 0;
+            volDir[0x26] = 0;
 
             // Bitmap pointer (block 6)
-            volDir[0x23] = 6;
-            volDir[0x24] = 0;
+            volDir[0x27] = 6;
+            volDir[0x28] = 0;
 
             // Total blocks
-            volDir[0x25] = (byte) (totalBlocks & 0xFF);
-            volDir[0x26] = (byte) ((totalBlocks >> 8) & 0xFF);
+            volDir[0x29] = (byte) (totalBlocks & 0xFF);
+            volDir[0x2A] = (byte) ((totalBlocks >> 8) & 0xFF);
 
             raf.write(volDir);
 
             // Create bitmap (block 6+)
-            // Mark boot blocks (0,1), volume dir (2-5), and bitmap blocks (6+) as used
-            int bitmapBlocks = (totalBlocks + (ProDOSConstants.BLOCK_SIZE * 8) - 1) / (ProDOSConstants.BLOCK_SIZE * 8);
+            int bitmapBlocks = (totalBlocks + 4095) / 4096;
             raf.seek(ProDOSConstants.MG2_HEADER_SIZE + (6 * ProDOSConstants.BLOCK_SIZE));
-
-            byte[] bitmap = new byte[ProDOSConstants.BLOCK_SIZE];
-            // Mark blocks 0-6 as used (boot, volume dir, bitmap)
-            // ProDOS bitmap: bit set = FREE, bit clear = USED
-            // So 0x80 = 1000_0000 = block 7 free, blocks 0-6 used
-            // We want all blocks starting from 7 to be free
-            // Initialize to all 1s (all free)
+            byte[] bitmap = new byte[bitmapBlocks * ProDOSConstants.BLOCK_SIZE];
             Arrays.fill(bitmap, (byte) 0xFF);
-            // Then clear bits 0-6 (mark as used)
-            bitmap[0] = (byte) 0x80; // Only bit 7 set = blocks 0-6 used, 7+ free
+            for (int b = 0; b < 6 + bitmapBlocks; b++) {
+                bitmap[b / 8] &= ~(0x80 >>> (b & 7));
+            }
 
             raf.write(bitmap);
 

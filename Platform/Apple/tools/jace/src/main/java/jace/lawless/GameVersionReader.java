@@ -26,6 +26,23 @@ public class GameVersionReader {
     private static final Logger LOGGER = Logger.getLogger(GameVersionReader.class.getName());
     private static final String PARTITION_FILE = "GAME.PART.1";
 
+    // A2PackPartitions.timestampToVersionNum uses o, n, d after September.
+    private static final java.util.regex.Pattern VERSION =
+            java.util.regex.Pattern.compile("[0-9A-Z][1-9ond][0-3][0-9][a-x][.][0-9]+");
+
+    static int compareVersions(String a, String b) {
+        if (!VERSION.matcher(a).matches() || !VERSION.matcher(b).matches())
+            return a.compareTo(b); // legacy non-packer tags
+        int order = Character.compare(a.charAt(0), b.charAt(0));
+        if (order != 0) return order;
+        String months = "123456789ond";
+        order = Integer.compare(months.indexOf(a.charAt(1)), months.indexOf(b.charAt(1)));
+        if (order != 0) return order;
+        order = a.substring(2, 5).compareTo(b.substring(2, 5));
+        if (order != 0) return order;
+        return new java.math.BigInteger(a.substring(6)).compareTo(new java.math.BigInteger(b.substring(6)));
+    }
+
     /**
      * Extracts the game version string from a disk image InputStream.
      * This is useful for reading from packaged resources.
@@ -114,35 +131,7 @@ public class GameVersionReader {
                 return null;
             }
 
-            // Find the resourceIndex chunk
-            PartitionParser.ChunkInfo resourceIndex = PartitionParser.findResourceIndexChunk(partitionData);
-            if (resourceIndex == null) {
-                LOGGER.warning("Could not find resourceIndex chunk in " + PARTITION_FILE);
-                return null;
-            }
-
-            // Extract and decompress the chunk data
-            byte[] compressedData = PartitionParser.extractChunkData(partitionData, resourceIndex);
-            byte[] decompressedData = new byte[resourceIndex.uncompressedLength];
-            Lx47Algorithm.decompress(compressedData, 0, decompressedData, 0, resourceIndex.uncompressedLength);
-
-            // Read Pascal string at the beginning (length byte followed by characters)
-            if (decompressedData.length < 1) {
-                LOGGER.warning("Decompressed data too small for version string");
-                return null;
-            }
-
-            int versionLength = decompressedData[0] & 0xFF;
-            if (versionLength < 1 || versionLength + 1 > decompressedData.length) {
-                LOGGER.warning("Invalid version string length: " + versionLength);
-                return null;
-            }
-
-            // Extract version string
-            byte[] versionBytes = new byte[versionLength];
-            System.arraycopy(decompressedData, 1, versionBytes, 0, versionLength);
-            return new String(versionBytes, "US-ASCII");
-
+            return extractVersionFromPartition(partitionData);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "Failed to extract version from " + gameFile.getName(), e);
             return null;
@@ -165,10 +154,13 @@ public class GameVersionReader {
                 return null;
             }
 
-            byte[] compressedData = PartitionParser.extractChunkData(partitionData, resourceIndex);
-            byte[] decompressedData = new byte[resourceIndex.uncompressedLength];
-            Lx47Algorithm.decompress(compressedData, 0, decompressedData, 0, resourceIndex.uncompressedLength);
-
+            byte[] payload = PartitionParser.extractChunkData(partitionData, resourceIndex);
+            byte[] decompressedData = payload;
+            if (resourceIndex.compressed) {
+                decompressedData = new byte[resourceIndex.uncompressedLength];
+                Lx47Algorithm.decompress(payload, 0, decompressedData, 0, decompressedData.length);
+            }
+            if (decompressedData.length == 0) return null;
             int versionLength = decompressedData[0] & 0xFF;
             if (versionLength < 1 || versionLength + 1 > decompressedData.length) {
                 return null;

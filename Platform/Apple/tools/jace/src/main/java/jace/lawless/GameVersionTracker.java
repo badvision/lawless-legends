@@ -192,7 +192,7 @@ public class GameVersionTracker {
         // METHOD 1: Try version string comparison (most reliable)
         String currentVersionStr = GameVersionReader.extractVersion(gameFile);
         if (currentVersionStr != null && lastKnownVersion != null) {
-            int comparison = currentVersionStr.compareTo(lastKnownVersion);
+            int comparison = GameVersionReader.compareVersions(currentVersionStr, lastKnownVersion);
             if (comparison == 0) {
                 LOGGER.fine("Version unchanged: " + currentVersionStr + " (version string comparison)");
                 return UpdateStatus.CURRENT;

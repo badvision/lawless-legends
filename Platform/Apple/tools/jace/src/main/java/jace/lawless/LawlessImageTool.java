@@ -116,8 +116,7 @@ public class LawlessImageTool implements MediaConsumer {
 
     public void performGameUpgradeConfirmation(MediaEntry e, MediaEntry.MediaFile f) {
         Utility.confirm("Upgrade Game",
-                "This will upgrade your game and attempt to copy your progress.  "
-                + "If this is unsuccessful you will lose your progress and have to start over.  Proceed?",
+                "Upgrade the game and copy compatible progress? Incompatible saves will stop the upgrade.",
                 () -> performGameUpgrade(e, f));
     }
 
@@ -197,7 +196,8 @@ public class LawlessImageTool implements MediaConsumer {
         if (f.path != null && f.path.exists()) {
             // Check for upgrades before loading if handler is provided
             if (upgradeHandler != null) {
-                boolean shouldContinue = upgradeHandler.checkAndHandleUpgrade(f.path, storageFileWasJustReplaced);
+                // The candidate already includes the verified save. Never transfer it twice.
+                boolean shouldContinue = upgradeHandler.finishInstallation(f.path, storageFileWasJustReplaced, installationFailed);
                 if (!shouldContinue) {
                     // User cancelled - exit the application
                     System.exit(0);
@@ -211,9 +211,11 @@ public class LawlessImageTool implements MediaConsumer {
 
     // Flag to track if we just replaced the storage file with a newer packaged version
     private boolean storageFileWasJustReplaced = false;
+    private boolean installationFailed;
 
     private File getGamePath(String filename) {
-        storageFileWasJustReplaced = false;  // Reset flag
+        storageFileWasJustReplaced = false;
+        installationFailed = false;
         File base = getApplicationStoragePath();
         File target = new File(base, filename);
 
@@ -255,7 +257,7 @@ public class LawlessImageTool implements MediaConsumer {
             shouldCopy = true;
             System.out.println("Storage file does not exist - copying packaged game");
         } else if (packagedVersion != null && storageVersion != null) {
-            int comparison = packagedVersion.compareTo(storageVersion);
+            int comparison = GameVersionReader.compareVersions(packagedVersion, storageVersion);
             if (comparison > 0) {
                 shouldCopy = true;
                 System.out.println("Packaged game is newer - replacing storage file");
@@ -267,46 +269,14 @@ public class LawlessImageTool implements MediaConsumer {
         }
 
         if (shouldCopy) {
-            // Before copying, back up the old storage file as .lkg to preserve save games
-            if (target.exists()) {
-                File lkgBackup = new File(target.getParentFile(), target.getName() + ".lkg");
-                try {
-                    System.out.println("Backing up current storage as .lkg before replacement");
-                    java.nio.file.Files.copy(target.toPath(), lkgBackup.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException e) {
-                    System.err.println("Warning: Failed to create .lkg backup: " + e.getMessage());
-                }
+            try (InputStream source = getClass().getResourceAsStream("/jace/data/" + filename)) {
+                if (source == null) throw new IOException("Missing packaged game");
+                GameDiskUpgrade.install(target.toPath(), source, true);
+                storageFileWasJustReplaced = true;
+            } catch (IOException ex) {
+                installationFailed = true;
+                LOGGER.log(Level.WARNING, "Game installation aborted", ex);
             }
-
-            // Copy packaged game to storage (always from packaged resource, never from user file)
-            try {
-                InputStream packagedGame = getClass().getResourceAsStream("/jace/data/" + filename);
-                if (packagedGame != null) {
-                    try {
-                        java.nio.file.Files.copy(packagedGame, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                        System.out.println("Successfully copied packaged game to storage");
-                    } finally {
-                        try {
-                            packagedGame.close();
-                        } catch (IOException e) {
-                            // Ignore close error
-                        }
-                    }
-                } else {
-                    System.err.println("Error: Could not find packaged game resource: /jace/data/" + filename);
-                    System.err.println("This is likely a build configuration issue - the resource may not be included in native image");
-                }
-            } catch (IOException e) {
-                System.err.println("Error copying packaged game to storage: " + e.getMessage());
-                e.printStackTrace();
-            } catch (Throwable t) {
-                System.err.println("Unexpected error during game copy: " + t.getMessage());
-                t.printStackTrace();
-            }
-
-            // Mark that we just replaced the storage file (signals upgrade needed)
-            storageFileWasJustReplaced = true;
-            System.out.println("Storage file replaced - upgrade will be triggered");
         }
 
         return target;
@@ -314,7 +284,6 @@ public class LawlessImageTool implements MediaConsumer {
 
     /**
      * Returns whether the storage file was just replaced by a newer packaged version.
-     * This flag is used by UpgradeHandler to determine if a silent upgrade is needed.
      */
     public boolean wasStorageFileJustReplaced() {
         return storageFileWasJustReplaced;
@@ -382,117 +351,38 @@ public class LawlessImageTool implements MediaConsumer {
     }
 
     private void performGameReplace(MediaEntry e, MediaFile f) {
-        try {
-            File target = getMediaFile().path;
-            ejectHardDisk(0);
-            java.nio.file.Files.copy(f.path.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            f.path = target;
-            insertHardDisk(0, e, f);
-            LawlessLegends.getApplication().bootWatchdog();
-            System.out.println("Upgrade completed");
-        } catch (IOException ex) {
-            Logger.getLogger(LawlessImageTool.class.getName()).log(Level.SEVERE, null, ex);
-            Utility.gripe(ex.getMessage());
-        }
+        installSelected(e, f, false);
     }
 
     void performGameUpgrade(MediaEntry e, MediaFile f) {
-        try {
-            System.out.println("Game upgrade starting - using silent upgrade");
-
-            // Get the UpgradeHandler from the computer
-            UpgradeHandler upgradeHandler = Emulator.withComputer(
-                c -> ((LawlessComputer) c).getAutoUpgradeHandler(), null);
-            if (upgradeHandler == null) {
-                throw new Exception("UpgradeHandler not available");
-            }
-
-            // Get current game file
-            File currentGameFile = getMediaFile().path;
-            if (currentGameFile == null || !currentGameFile.exists()) {
-                throw new Exception("Current game file not found");
-            }
-
-            // Create backup of current game as .lkg (for save extraction)
-            File lkgBackup = new File(currentGameFile.getParentFile(), currentGameFile.getName() + ".lkg");
-            if (!lkgBackup.exists() || lkgBackup.length() != currentGameFile.length()) {
-                System.out.println("Creating .lkg backup of current game");
-                java.nio.file.Files.copy(currentGameFile.toPath(), lkgBackup.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            // Eject current disk before replacing file
-            ejectHardDisk(0);
-
-            // Copy new game file over the old one
-            System.out.println("Replacing game file with new version");
-            java.nio.file.Files.copy(f.path.toPath(), currentGameFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-
-            // Use UpgradeHandler to perform silent upgrade (extract save from .lkg, write to new game)
-            System.out.println("Performing silent upgrade to preserve save game");
-            File safetyBackup = upgradeHandler.createBackup(currentGameFile);
-            if (safetyBackup == null) {
-                throw new Exception("Failed to create safety backup");
-            }
-
-            // Perform the silent upgrade using the private method logic
-            // We need to call the upgrade handler's internal upgrade logic
-            boolean success = performSilentUpgradeViaHandler(upgradeHandler, currentGameFile, lkgBackup);
-
-            if (!success) {
-                System.out.println("Silent upgrade failed - restoring backup");
-                upgradeHandler.restoreFromBackup(currentGameFile, safetyBackup);
-                throw new Exception("Silent upgrade failed - game restored to new version without save");
-            }
-
-            System.out.println("Silent upgrade completed successfully");
-
-            // Insert the upgraded disk
-            f.path = currentGameFile;
-            insertHardDisk(0, e, f);
-
-            // Automatically reboot to complete the upgrade with boot watchdog monitoring
-            System.out.println("Rebooting to complete upgrade with boot watchdog");
-            LawlessLegends.getApplication().bootWatchdog();
-
-        } catch (Exception ex) {
-            Logger.getLogger(LawlessImageTool.class.getName()).log(Level.SEVERE, null, ex);
-            Utility.gripe("Upgrade failed: " + ex.getMessage());
-        }
+        installSelected(e, f, true);
     }
 
-    /**
-     * Performs silent upgrade by copying save game from old disk to new disk.
-     * This mirrors the logic from UpgradeHandler.performSilentUpgrade().
-     */
-    private boolean performSilentUpgradeViaHandler(UpgradeHandler upgradeHandler, File newGameFile, File oldGameBackup) {
-        try {
-            // Extract save from old disk using readFile
-            byte[] saveGameData;
-            try (jace.hardware.massStorage.image.ProDOSDiskImage reader =
-                    new jace.hardware.massStorage.image.ProDOSDiskImage(oldGameBackup)) {
-                saveGameData = reader.readFile("GAME.1.SAVE");
-            }
+    private void installSelected(MediaEntry entry, MediaFile selected, boolean preserve) {
+        Emulator.withComputer(computer -> computer.getCpu().whilePaused(
+                () -> replaceMountedDisk(entry, selected, preserve)));
+    }
 
-            if (saveGameData == null) {
-                System.out.println("No save game found in backup - booting clean");
-                return true;
-            }
-
-            System.out.println("Found save game (" + saveGameData.length + " bytes) - transferring to new disk");
-
-            // Write save to new disk
-            try (jace.hardware.massStorage.image.ProDOSDiskImage writer =
-                    new jace.hardware.massStorage.image.ProDOSDiskImage(newGameFile)) {
-                writer.writeFile("GAME.1.SAVE", saveGameData, 0x00);
-            }
-
-            System.out.println("Save game transferred successfully");
-            return true;
-
-        } catch (IOException ex) {
-            Logger.getLogger(LawlessImageTool.class.getName()).log(Level.SEVERE, "Silent upgrade failed", ex);
-            return false;
+    private void replaceMountedDisk(MediaEntry entry, MediaFile selected, boolean preserve) {
+        MediaFile current = getMediaFile();
+        MediaEntry previous = getMediaEntry();
+        if (current == null || current.path == null || !current.path.isFile()) {
+            Utility.gripe("No mounted game disk");
+            return;
         }
+        File target = current.path;
+        ejectHardDisk(0);
+        try (InputStream source = new FileInputStream(selected.path)) {
+            GameDiskUpgrade.install(target.toPath(), source, preserve);
+        } catch (IOException ex) {
+            insertHardDisk(0, previous, current);
+            LOGGER.log(Level.SEVERE, "Upgrade failed", ex);
+            Utility.gripe(ex.getMessage());
+            return;
+        }
+        selected.path = target;
+        insertHardDisk(0, entry, selected);
+        LawlessLegends.getApplication().bootWatchdog();
     }
 
     private boolean waitForText(String message, int timeout) throws InterruptedException {

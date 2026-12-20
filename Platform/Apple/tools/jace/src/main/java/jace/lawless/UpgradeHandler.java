@@ -30,6 +30,22 @@ public class UpgradeHandler {
         CANCEL
     }
 
+    boolean finishInstallation(File game, boolean installed, boolean failed) {
+        if (failed) {
+            upgradeCompletionLatch.countDown();
+            return true; // keep the original game and last known good copy
+        }
+        if (!installed) return checkAndHandleUpgrade(game, false);
+        try {
+            versionTracker.saveVersionInfo(game.lastModified(), game.length(), GameVersionReader.extractVersion(game));
+        } catch (IOException ex) {
+            LOGGER.log(Level.WARNING, "Could not record installed version", ex);
+        } finally {
+            upgradeCompletionLatch.countDown();
+        }
+        return true;
+    }
+
     private final LawlessImageTool imageTool;
     private final GameVersionTracker versionTracker;
 
@@ -280,7 +296,13 @@ public class UpgradeHandler {
             LOGGER.fine("Opening new disk for write: " + gameFile.getAbsolutePath());
             try (ProDOSDiskImage writer = new ProDOSDiskImage(gameFile)) {
                 // First verify the disk is writable by checking it can be opened
-                writer.writeFile("GAME.1.SAVE", saveGameData, 0x00);
+                byte[] template = writer.readFile("GAME.1.SAVE");
+                // Older heap-only disks have no marks area.
+                if (!(saveGameData.length == 0x1200 && (template == null || template.length == 0x1200))
+                        && !GameDiskUpgrade.compatible(saveGameData, template)) {
+                    throw new IOException("Incompatible save layout");
+                }
+                writer.writeFile("GAME.1.SAVE", saveGameData, 0x06);
             }
             LOGGER.fine("Closed disk writer");
             long writeDuration = System.currentTimeMillis() - writeStartTime;
@@ -290,7 +312,7 @@ public class UpgradeHandler {
             LOGGER.fine("Verifying write by re-reading save game...");
             try (ProDOSDiskImage verifier = new ProDOSDiskImage(gameFile)) {
                 byte[] verifyData = verifier.readFile("GAME.1.SAVE");
-                if (verifyData == null || verifyData.length != saveGameData.length) {
+                if (!java.util.Arrays.equals(verifyData, saveGameData)) {
                     LOGGER.severe("Write verification failed - file size mismatch: expected " 
                         + saveGameData.length + ", got " + (verifyData != null ? verifyData.length : "null"));
                     return false;
